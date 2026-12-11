@@ -44,9 +44,17 @@
   :migrate-vault
   {:main-opts ["-m" "vault.db.legacy"]}
 
+  ;; `clojure -M:import [--prices-only] [--skip-sets]` - what `mise run
+  ;; import` and `mise run prices` run. The CLI (`vault.vault-web.cli`)
+  ;; lives in the vault-web brick, which this project already pulls in, so
+  ;; there is no separate import project.
+  :import
+  {:main-opts ["-m" "vault.vault-web.cli"]}
+
   ;; The suite runs from here (tests.edn names every brick's test directory).
-  ;; `scryfall` is served by the import CLI, not by this service, but its
-  ;; brick's tests run in this suite, so the brick joins the test classpath.
+  ;; The scryfall brick's tests run in this suite; the brick joins the test
+  ;; classpath explicitly (the service pulls it in transitively via
+  ;; vault-web, but the suite should not depend on that).
   :test
   {:extra-paths ["test"]
    :extra-deps  {lambdaisland/kaocha {:mvn/version "1.91.1392"}
