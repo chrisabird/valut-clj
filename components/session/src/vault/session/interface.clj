@@ -1,7 +1,6 @@
 ;; This brick's interface. Each var forwards to the brick's own code.
 (ns vault.session.interface
-  (:require [vault.session.core :as core]
-            [vault.session.users :as users]))
+  (:require [vault.session.core :as core]))
 
 (defn secure-cookie?
   "Whether the session cookie needs the Secure flag under `config`."
@@ -27,9 +26,3 @@
   "Wraps handler with cookie-session, CSRF and form-param parsing."
   [handler config]
   (core/wrap-web handler config))
-
-(defn authenticate
-  "Returns the demo user when `email` and `password` are the skeleton's pair,
-   and nil otherwise."
-  [email password]
-  (users/authenticate email password))

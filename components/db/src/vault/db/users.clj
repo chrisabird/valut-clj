@@ -14,7 +14,8 @@
    can read, so the hash never leaves this namespace's queries."
   (:require [clojure.string :as str]
             [next.jdbc :as jdbc]
-            [next.jdbc.result-set :as rs]))
+            [next.jdbc.result-set :as rs]
+            [vault.db.password :as pw]))
 
 (defn find-user-by-email
   "The user with `email`, or nil. Emails are stored lower-cased, and the
@@ -43,6 +44,26 @@
     {:id id
      :email (str/lower-case (str/trim email))
      :name name}))
+
+(defn authenticate
+  "The user whose email is `email` and whose stored hash verifies against
+   `password`, or nil. The hash comes back to the caller as part of the row
+   this reads, but the user this returns carries only :id, :email and :name
+   - the hash never rides out of the db brick.
+
+   An unknown email verifies nothing and returns nil, the same answer as a
+   wrong password: the page must not be able to tell which half of the pair
+   was wrong."
+  [db email password]
+  (when (and (string? email) (string? password))
+    (let [email (str/lower-case (str/trim email))]
+      (when (seq email)
+        (let [row (jdbc/execute-one!
+                   db
+                   ["SELECT id, email, name, password_hash FROM users WHERE email = ?" email]
+                   {:builder-fn rs/as-unqualified-kebab-maps})]
+          (when (and row (pw/verify-password password (:password-hash row)))
+            (select-keys row [:id :email :name])))))))
 
 (defn any-users?
   "Whether the users table holds anyone - the question that decides whether

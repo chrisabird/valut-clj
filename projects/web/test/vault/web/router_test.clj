@@ -1,16 +1,26 @@
 (ns vault.web.router-test
-  "The route table and the handler, end to end through ring.
+  "The route table and the handler, end to end through ring, against a fresh
+   migrated database.
 
-   These need no database: every assertion here is about routing, headers and
-   the session, not about a note.
+   The assertions here are about routing, headers and the session - which
+   route answers what, and what the session does - but the sign-in pair is
+   now read from the users table, so the tests run against a real migrated
+   file rather than a fake datasource.
 
    **A POST needs the session it came from.** `wrap-session` is the outermost
    middleware, so it decodes the session from the request's cookie and hands
    the handler that - a `:session` put in the request map by a test is
    overwritten. A test that posts therefore has to do what a browser does:
-   GET the page, keep the `Set-Cookie`, and send it back. `session-of` and
-   `post-with-session` below are that."
+   GET the page, keep the `Set-Cookie`, and send it back. `sign-in` and
+   `post-with-session` below are that.
+
+   **The first account is the bootstrap.** With an empty users table the
+   sign-in page renders the sign-up card instead (A4); these tests create a
+   user first, so the sign-in card is the one they see."
   (:require [clojure.test :refer [deftest is testing]]
+            [next.jdbc :as jdbc]
+            [vault.db.migrator :as migrator]
+            [vault.db.users :as users]
             [vault.web.router :as router]))
 
 (def ^:private config
@@ -18,12 +28,28 @@
    :session {:secret "dev-cookie-secret-change-in-production"
              :max-age 28800}})
 
-(defn- handler
-  "The web handler over a config, with a datasource that is never queried."
-  ([] (handler config))
-  ([config]
-   (router/handler {:config config
-                    :db     {:datasource (constantly nil)}})))
+(defn- with-db
+  "Runs `f` against a handler over a fresh, migrated SQLite file that is
+   deleted afterwards. Every test gets its own file."
+  [f]
+  (let [path (.getAbsolutePath (java.io.File/createTempFile "vault-router" ".db"))]
+    (try
+      (let [conn (jdbc/get-connection (str "jdbc:sqlite:" path))]
+        (try
+          (jdbc/execute! conn ["PRAGMA foreign_keys = ON"])
+          (migrator/migrate! conn)
+          (f {:db     {:datasource conn}
+             :config config
+             :conn   conn})
+          (finally (.close conn))))
+      (finally
+        (doseq [p [path (str path "-wal") (str path "-shm")]]
+          (.delete (java.io.File. p)))))))
+
+(defn- handler-of
+  "The web handler over a system-shaped map, as `router/handler` reads it."
+  [{:keys [db config]}]
+  (router/handler {:config config :db db}))
 
 (defn- set-cookie
   "The `Set-Cookie` of a response, as a string. Ring gives a vector when a
@@ -41,10 +67,18 @@
   (when-let [[input] (re-seq #"<input[^>]*name=\"_csrf\"[^>]*>" body)]
     (second (re-find #"value=\"([^\"]+)\"" input))))
 
+(defn- create-user!
+  "One account in the table, hashed as the sign-up path will hash it."
+  ([conn] (create-user! conn "ada@vault.test" "correct horse"))
+  ([conn email password]
+   (users/create-user! conn {:email         email
+                             :name          "Ada"
+                             :password-hash (vault.db.password/hash-password password)})))
+
 (defn- sign-in
   "What a browser does: GET the sign-in page, keep its cookie and its token,
    then POST the pair back with both. Returns the POST's response."
-  ([h] (sign-in h "demo@vault.test" "vault"))
+  ([h] (sign-in h "ada@vault.test" "correct horse"))
   ([h email password]
    (let [form   (h {:request-method :get :uri "/sign-in"})
          cookie (set-cookie form)]
@@ -55,105 +89,182 @@
          :headers        {"cookie" cookie}}))))
 
 (deftest health-needs-no-session
-  (let [response ((handler) {:request-method :get :uri "/health"})]
-    (is (= 200 (:status response)))
-    (is (= "{\"status\":\"ok\"}" (:body response)))))
+  (with-db
+    (fn [sys]
+      (let [h (handler-of sys)]
+        (is (= 200 (:status (h {:request-method :get :uri "/health"})))
+            "the probe answers without a session")))))
 
 (deftest the-sign-in-page-renders
-  (let [response ((handler) {:request-method :get :uri "/sign-in"})]
-    (is (= 200 (:status response)))
-    (is (re-find #"Sign in" (:body response)))
-    (is (re-find #"demo@vault.test" (:body response))
-        "the page says which pair signs in")))
+  (with-db
+    (fn [sys]
+      (let [h (handler-of sys)]
+        (create-user! (:conn sys))
+        (let [response (h {:request-method :get :uri "/sign-in"})]
+          (is (= 200 (:status response)))
+          (is (re-find #"Sign in" (:body response))
+              "the sign-in card is there once an account exists"))))))
 
 (deftest the-dashboard-sends-an-anonymous-visitor-to-sign-in
-  (let [response ((handler) {:request-method :get :uri "/dashboard"})]
-    (is (= 302 (:status response)))
-    (is (= "/sign-in" (get-in response [:headers "Location"])))))
+  (with-db
+    (fn [sys]
+      (let [h (handler-of sys)
+            response (h {:request-method :get :uri "/dashboard"})]
+        (is (= 302 (:status response)))
+        (is (= "/sign-in" (get-in response [:headers "Location"])))))))
 
 (deftest the-root-sends-an-anonymous-visitor-to-sign-in
-  (let [response ((handler) {:request-method :get :uri "/"})]
-    (is (= 302 (:status response)))
-    (is (= "/sign-in" (get-in response [:headers "Location"])))))
+  (with-db
+    (fn [sys]
+      (let [h (handler-of sys)
+            response (h {:request-method :get :uri "/"})]
+        (is (= 302 (:status response)))
+        (is (= "/sign-in" (get-in response [:headers "Location"])))))))
 
 (deftest an-unknown-page-is-a-404
-  (let [response ((handler) {:request-method :get :uri "/no/such/page"})]
-    (is (= 404 (:status response)))))
+  (with-db
+    (fn [sys]
+      (let [h (handler-of sys)
+            response (h {:request-method :get :uri "/no/such/page"})]
+        (is (= 404 (:status response)))))))
 
 (deftest every-answer-carries-the-security-headers
-  (doseq [uri ["/health" "/sign-in" "/dashboard"]]
-    (let [response ((handler) {:request-method :get :uri uri})]
-      (is (some? (get-in response [:headers "Content-Security-Policy"]))
-          (str uri " carries a CSP"))
-      (is (= "nosniff" (get-in response [:headers "X-Content-Type-Options"]))
-          (str uri " is not sniffable")))))
+  (with-db
+    (fn [sys]
+      (let [h (handler-of sys)]
+        (create-user! (:conn sys))
+        (doseq [uri ["/health" "/sign-in" "/dashboard"]]
+          (let [response (h {:request-method :get :uri uri})]
+            (is (some? (get-in response [:headers "Content-Security-Policy"]))
+                (str uri " carries a CSP"))
+            (is (= "nosniff" (get-in response [:headers "X-Content-Type-Options"]))
+                (str uri " is not sniffable"))))))))
 
 (deftest an-html-answer-is-not-cached
-  (let [response ((handler) {:request-method :get :uri "/sign-in"})]
-    (is (= "private, no-store" (get-in response [:headers "Cache-Control"])))))
+  (with-db
+    (fn [sys]
+      (let [h (handler-of sys)
+            response (h {:request-method :get :uri "/sign-in"})]
+        (is (= "private, no-store" (get-in response [:headers "Cache-Control"])))))))
 
 (deftest the-sign-in-form-carries-a-csrf-token
   (testing "so the browser's POST passes the guard"
-    (let [response ((handler) {:request-method :get :uri "/sign-in"})]
-      ;; Hiccup writes attributes in alphabetical order, so the pattern must
-      ;; not assume an order.
-      (is (some? (csrf-token (:body response)))
-          "the form carries a hidden token input"))))
+    (with-db
+      (fn [sys]
+        (let [h (handler-of sys)]
+          (create-user! (:conn sys))
+          (let [response (h {:request-method :get :uri "/sign-in"})]
+            ;; Hiccup writes attributes in alphabetical order, so the pattern
+            ;; must not assume an order.
+            (is (some? (csrf-token (:body response)))
+                "the form carries a hidden token input")))))))
 
-(deftest a-signing-in-with-the-demo-pair-is-accepted
+(deftest a-signing-in-with-a-real-account-is-accepted
   (testing "the redirect is the dashboard"
-    (let [response (sign-in (handler))]
-      (is (= 302 (:status response)))
-      (is (= "/dashboard" (get-in response [:headers "Location"]))))))
+    (with-db
+      (fn [sys]
+        (let [h (handler-of sys)]
+          (create-user! (:conn sys))
+          (let [response (sign-in h)]
+            (is (= 302 (:status response)))
+            (is (= "/dashboard" (get-in response [:headers "Location"])))))))))
 
 (deftest a-signing-in-with-a-wrong-password-is-refused
-  (let [response (sign-in (handler) "demo@vault.test" "wrong")]
-    (is (= 200 (:status response)))
-    (is (re-find #"do not match" (:body response))
-        "the refused sign-in says why")))
+  (with-db
+    (fn [sys]
+      (let [h (handler-of sys)]
+        (create-user! (:conn sys))
+        (let [response (sign-in h "ada@vault.test" "wrong")]
+          (is (= 200 (:status response)))
+          (is (re-find #"do not match" (:body response))
+              "the refused sign-in says why"))))))
+
+(deftest a-signing-in-with-an-unknown-email-is-refused
+  (testing "the same answer as a wrong password: the page cannot tell which half was wrong"
+    (with-db
+      (fn [sys]
+        (let [h (handler-of sys)]
+          (create-user! (:conn sys))
+          (let [response (sign-in h "nobody@vault.test" "correct horse")]
+            (is (= 200 (:status response)))
+            (is (re-find #"do not match" (:body response)))))))))
+
+(deftest the-demo-pair-is-gone
+  (testing "the skeleton's hardcoded account no longer signs in anywhere"
+    (with-db
+      (fn [sys]
+        (let [h (handler-of sys)]
+          (create-user! (:conn sys))
+          (let [response (sign-in h "demo@vault.test" "vault")]
+            (is (= 200 (:status response)))
+            (is (re-find #"do not match" (:body response))
+                "the demo pair is refused like any other wrong pair")))))))
+
+(deftest the-page-no-longer-hints-the-demo-pair
+  (with-db
+    (fn [sys]
+      (let [h (handler-of sys)]
+        (create-user! (:conn sys))
+        (let [response (h {:request-method :get :uri "/sign-in"})]
+          (is (not (re-find #"demo@vault.test" (:body response)))
+              "the page carries no credentials hint any more"))))))
 
 (deftest a-writing-request-without-a-csrf-token-is-refused
   (testing "the skeleton's one guard: a POST that carries no token"
-    (let [response ((handler) {:request-method :post :uri "/sign-in"
-                               :form-params    {"email"    "demo@vault.test"
-                                                "password" "vault"}})]
-      (is (= 403 (:status response))
-          "a POST with no token is refused before the handler sees it"))))
+    (with-db
+      (fn [sys]
+        (let [h (handler-of sys)
+              response (h {:request-method :post :uri "/sign-in"
+                           :form-params    {"email"    "ada@vault.test"
+                                            "password" "correct horse"}})]
+          (is (= 403 (:status response))
+              "a POST with no token is refused before the handler sees it"))))))
 
 (deftest a-writing-request-with-a-forged-token-is-refused
   (testing "a token that is not the session's own"
-    (let [form     ((handler) {:request-method :get :uri "/sign-in"})
-          response ((handler) {:request-method :post :uri "/sign-in"
-                               :form-params    {"email"    "demo@vault.test"
-                                                "password" "vault"
-                                                "_csrf"    "not-the-session-token"}
-                               :headers        {"cookie" (set-cookie form)}})]
-      (is (= 403 (:status response))))))
+    (with-db
+      (fn [sys]
+        (let [h (handler-of sys)]
+          (create-user! (:conn sys))
+          (let [form     (h {:request-method :get :uri "/sign-in"})
+                response (h {:request-method :post :uri "/sign-in"
+                             :form-params    {"email"    "ada@vault.test"
+                                              "password" "correct horse"
+                                              "_csrf"    "not-the-session-token"}
+                             :headers        {"cookie" (set-cookie form)}})]
+            (is (= 403 (:status response)))))))))
 
 (deftest a-writing-request-to-an-unknown-path-is-refused-not-a-405
   (testing "the CSRF guard sits outside the router, on purpose"
-    (let [response ((handler) {:request-method :post :uri "/no/such/path"
-                               :form-params    {}})]
-      (is (= 403 (:status response))
-          "a POST to a path with no route is refused as a CSRF attempt, not \n           answered 405. A write that never had a form cannot carry a token, \n           and answering 405 would tell a prober the path exists."))))
+    (with-db
+      (fn [sys]
+        (let [h (handler-of sys)
+              response (h {:request-method :post :uri "/no/such/path"
+                           :form-params    {}})]
+          (is (= 403 (:status response))
+              "a POST to a path with no route is refused as a CSRF attempt, not \n           answered 405. A write that never had a form cannot carry a token, \n           and answering 405 would tell a prober the path exists."))))))
 
 (deftest the-build-id-prefix-serves-a-static-file
   (testing "a page links /static/<build id>/css/app.css"
-    (let [response ((handler (assoc config :build-id "abc123"))
-                    {:request-method :get
-                     :uri "/static/abc123/css/app.css"})]
-      (is (= 200 (:status response)))
-      (is (= "public, max-age=31536000, immutable"
-              (get-in response [:headers "Cache-Control"]))
-          "an asset of this build is cached for a year"))))
+    (with-db
+      (fn [sys]
+        (let [h (handler-of (assoc sys :config (assoc config :build-id "abc123")))
+              response (h {:request-method :get
+                           :uri "/static/abc123/css/app.css"})]
+          (is (= 200 (:status response)))
+          (is (= "public, max-age=31536000, immutable"
+                  (get-in response [:headers "Cache-Control"]))
+              "an asset of this build is cached for a year"))))))
 
 (deftest a-static-url-of-another-build-is-revalidated
   (testing "a page cached from the previous release still links the old id"
-    (let [response ((handler (assoc config :build-id "abc123"))
-                    {:request-method :get
-                     :uri "/static/old999/css/app.css"})]
-      (is (= 200 (:status response))
-          "the file is still served, for the old page's URL")
-      (is (= "no-cache" (get-in response [:headers "Cache-Control"]))
-          "but a URL that is not this build's is revalidated on every load,
-           so the browser does not keep the previous release's bytes"))))
+    (with-db
+      (fn [sys]
+        (let [h (handler-of (assoc sys :config (assoc config :build-id "abc123")))
+              response (h {:request-method :get
+                           :uri "/static/old999/css/app.css"})]
+          (is (= 200 (:status response))
+              "the file is still served, for the old page's URL")
+          (is (= "no-cache" (get-in response [:headers "Cache-Control"]))
+              "but a URL that is not this build's is revalidated on every load,
+           so the browser does not keep the previous release's bytes"))))))

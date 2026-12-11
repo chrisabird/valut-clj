@@ -19,7 +19,9 @@
             [clojure.test :refer [deftest is testing]]
             [next.jdbc :as jdbc]
             [vault.db.migrator :as migrator]
+            [vault.db.password :as pw]
             [vault.db.queries :as q]
+            [vault.db.users :as users]
             [vault.module.interface :as module]
             [vault.notes-web.interface :as notes-web]
             [vault.vault-web.interface :as vault-web]
@@ -52,7 +54,8 @@
   "The web handler over a system-shaped map, as `router/handler` reads it.
    The modules are installed the way the base's `new-system` installs them,
    because the router lists each one's routes from that global list at
-   request time."
+   request time. The returned handler carries the system map too, as
+   `:system`, so a test's helpers can reach the connection."
   [{:keys [db config]}]
   (module/install! [vault-web/module notes-web/module])
   (router/handler {:config config :db db}))
@@ -81,24 +84,40 @@
 
 (defn- sign-in
   "What a browser does: GET the sign-in page, keep its cookie and its token,
-   then POST the pair back with both. Returns the signed-in response."
-  [h]
-  (let [form   (h {:request-method :get :uri "/sign-in"})
-        cookie (set-cookie form)]
-    (h {:request-method :post :uri "/sign-in"
-        :form-params    {"email"    "demo@vault.test"
-                         "password" "vault"
-                         "_csrf"    (csrf-token (:body form))}
-        :headers        {"cookie" cookie}})))
+   then POST the pair back with both. Returns the signed-in response.
+
+   The pair is a real account, created on the fly: the users table is the
+   only source of a sign-in now, and an empty table shows the sign-up card
+   instead of the sign-in one (A4)."
+  ([h] (sign-in h "ada@vault.test" "correct horse"))
+  ([h email password]
+   (let [form   (h {:request-method :get :uri "/sign-in"})
+         cookie (set-cookie form)]
+     (h {:request-method :post :uri "/sign-in"
+         :form-params    {"email"    email
+                          "password" password
+                          "_csrf"    (csrf-token (:body form))}
+         :headers        {"cookie" cookie}}))))
+
+(defn- create-user!
+  "One account in the users table, hashed as the sign-up path will hash it."
+  [conn email password]
+  (users/create-user! conn {:email         email
+                            :name          "Ada"
+                            :password-hash (pw/hash-password password)}))
 
 (defn- session-of
   "The browser state a signed-in user has: the cookie from the sign-in POST,
-   and the dashboard page that follows it, whose body carries the CSRF token."
-  [h]
-  (let [signed (sign-in h)]
-    {:cookie (set-cookie signed)
-     :page   (h {:request-method :get :uri "/dashboard"
-                 :headers        {"cookie" (set-cookie signed)}})}))
+   and the dashboard page that follows it, whose body carries the CSRF token.
+   The account is created first - the users table is the only source of a
+   sign-in now."
+  ([h conn] (session-of h conn "ada@vault.test" "correct horse"))
+  ([h conn email password]
+   (when conn (create-user! conn email password))
+   (let [signed (sign-in h email password)]
+      {:cookie (set-cookie signed)
+      :page   (h {:request-method :get :uri "/dashboard"
+                  :headers        {"cookie" (set-cookie signed)}})})))
 
 (defn- post-with-session
   "A form POST from the signed-in session: the cookie the sign-in set, plus
@@ -132,7 +151,7 @@
       (add-set! conn)
       (add-card! conn)
       (let [h (handler-of {:db db :config config})
-            s (session-of h)]
+            s (session-of h conn)]
         (testing "the session's pages carry the CSRF token the writes need"
           (is (some? (csrf-token (:body (s :page))))
               "a signed-in page injects the token"))
@@ -151,7 +170,7 @@
 
 (deftest unknown-paths-under-app-are-404
   (with-db
-    (fn [{:keys [db]}]
+    (fn [{:keys [db conn]}]
       (let [h (handler-of {:db db :config config})]
         (testing "the module mounts real routes, so a made-up path still 404s"
           (let [r (h {:request-method :get :uri "/app/definitely-not-a-route"})]
@@ -159,9 +178,9 @@
 
 (deftest unknown-card-goes-home
   (with-db
-    (fn [{:keys [db]}]
+    (fn [{:keys [db conn]}]
       (let [h (handler-of {:db db :config config})
-            s (session-of h)
+            s (session-of h conn)
             r (h {:request-method :get :uri "/app/card/does-not-exist"
                   :headers        {"cookie" (:cookie s)}})]
         (is (= 302 (:status r)) "an unknown printing redirects, as the original does")
@@ -176,7 +195,7 @@
       ;; want list carries it.
       (q/set-holding! db "c9" {:owned 0 :play 1})
       (let [h (handler-of {:db db :config config})
-            s (session-of h)
+            s (session-of h conn)
             r (h {:request-method :get :uri "/app/set/lea/wants.txt"
                   :headers        {"cookie" (:cookie s)}})]
         (is (= 200 (:status r)))
@@ -191,7 +210,7 @@
       (add-set! conn)
       (add-card! conn)
       (let [h (handler-of {:db db :config config})
-            s (session-of h)
+            s (session-of h conn)
             ;; The form's field names are the schema's four count columns, not
             ;; the row's read aliases: `counts-from` reads each column by name
             ;; and keeps a stored count a field does not mention.
@@ -213,7 +232,7 @@
       (add-set! conn)
       (add-card! conn {:price 10.0})
       (let [h (handler-of {:db db :config config})
-            s (session-of h)
+            s (session-of h conn)
             ;; The tick list's fetch: JSON body, token in the header. The
             ;; token comes from the page the session last saw, as the form
             ;; path reads it - a fetch cannot read a form field.
@@ -237,9 +256,9 @@
 
 (deftest deck-create-and-delete
   (with-db
-    (fn [{:keys [db]}]
+    (fn [{:keys [db conn]}]
       (let [h (handler-of {:db db :config config})
-            s (session-of h)
+            s (session-of h conn)
             created (post-with-session h s "/app/decks"
                                        {"name" "Burn" "notes" "goblins and bolts"})]
         (is (= 302 (:status created)))
@@ -283,7 +302,7 @@
       (add-set! conn)
       (add-card! conn {:price 1.0})
       (let [h (handler-of {:db db :config config})
-            s (session-of h)]
+            s (session-of h conn)]
         ;; A partial request must not wipe the counts it did not mention: a
         ;; foil-only payload would erase the regular copies of a card owned in
         ;; both. Two form saves, each mentioning a different subset.
@@ -301,7 +320,7 @@
       (add-set! conn)
       (add-card! conn {:price 1.0})
       (let [h (handler-of {:db db :config config})
-            s (session-of h)
+            s (session-of h conn)
             note-of (fn []
                       (:notes (jdbc/execute-one!
                                db ["SELECT notes FROM holdings WHERE card_id = 'c1'"]
@@ -322,7 +341,7 @@
       (add-set! conn)
       (add-card! conn {:price 1.0})
       (let [h (handler-of {:db db :config config})
-            s (session-of h)]
+            s (session-of h conn)]
         (post-with-session h s "/app/card/c1/holding"
                            {"collection" "-5" "playable" "x" "playable-foil" "0"})
         (let [row (q/card-by-id db "c1")]
@@ -331,9 +350,9 @@
 
 (deftest unknown-card-holding-post-goes-home
   (with-db
-    (fn [{:keys [db]}]
+    (fn [{:keys [db conn]}]
       (let [h (handler-of {:db db :config config})
-            s (session-of h)
+            s (session-of h conn)
             r (post-with-session h s "/app/card/does-not-exist/holding"
                                  {"collection" "1"})]
         (is (= 302 (:status r)))
@@ -348,7 +367,7 @@
       ;; route fixture's add-card! carries price_eur only.
       (jdbc/execute! conn ["UPDATE cards SET price_eur_foil = 4.0 WHERE id = 'c1'"])
       (let [h (handler-of {:db db :config config})
-            s (session-of h)
+            s (session-of h conn)
             r (api-post h s {"card_id" "c1" "collection" 1 "playable-foil" 2})]
         (is (= 200 (:status r)))
         (let [body (api-body r)]
@@ -364,7 +383,7 @@
       (add-set! conn)
       (add-card! conn {:price 1.0})
       (let [h (handler-of {:db db :config config})
-            s (session-of h)]
+            s (session-of h conn)]
         ;; The grade comes back from the server: it clears the grade of a copy
         ;; just given up, and the row has to show that rather than the pick
         ;; that no longer applies.
@@ -380,7 +399,7 @@
       (add-set! conn)
       (add-card! conn {:price 1.0})
       (let [h (handler-of {:db db :config config})
-            s (session-of h)]
+            s (session-of h conn)]
         (api-post h s {"card_id" "c1" "collection" 1 "condition" "MT"})
         (let [body (api-body (api-post h s {"card_id" "c1"}))]
           (is (= 1 (get body "collection")))
@@ -389,9 +408,9 @@
 
 (deftest api-unknown-card-is-404
   (with-db
-    (fn [{:keys [db]}]
+    (fn [{:keys [db conn]}]
       (let [h (handler-of {:db db :config config})
-            s (session-of h)
+            s (session-of h conn)
             r (api-post h s {"card_id" "nope"})]
         (is (= 404 (:status r)))))))
 
@@ -401,7 +420,7 @@
       (add-set! conn)
       (add-card! conn {:price 1.0})
       (let [h (handler-of {:db db :config config})
-            s (session-of h)]
+            s (session-of h conn)]
         (api-post h s {"card_id" "c1" "playable" 3})
         (let [body (api-body (api-post h s {"card_id" "c1" "playable" "many"}))]
           (is (= 3 (get body "playable")) "a word keeps the stored count"))))))
@@ -412,7 +431,7 @@
       (add-set! conn)
       (add-card! conn {:price 1.0})
       (let [h (handler-of {:db db :config config})
-            s (session-of h)]
+            s (session-of h conn)]
         (api-post h s {"card_id" "c1" "collection" 1})
         (let [body (api-body (api-post h s {"card_id" "c1" "collection" 0}))]
           (is (= 0 (:owned-total body)))
@@ -426,7 +445,7 @@
       (add-set! conn)
       (add-card! conn)
       (let [h (handler-of {:db db :config config})
-            s (session-of h)]
+            s (session-of h conn)]
         ;; A filter choice outside the vocabulary is dropped, not passed
         ;; through - the same rule the sell screen follows.
         ;; A ring request carries its query as :query-params, never glued
@@ -442,9 +461,9 @@
 
 (deftest sell-threshold-is-parsed-not-trusted
   (with-db
-    (fn [{:keys [db]}]
+    (fn [{:keys [db conn]}]
       (let [h (handler-of {:db db :config config})
-            s (session-of h)]
+            s (session-of h conn)]
         ;; A blank box widens the screen; nonsense and negatives clamp rather
         ;; than erroring.
         (doseq [qs [{"min" ""} {"min" "abc"} {"min" "-10"}]]
@@ -461,7 +480,7 @@
       (add-card! conn {:id "c9" :name "Birds of Paradise" :number "1G"})
       (q/set-holding! db "c9" {:owned 0 :play 1})
       (let [h (handler-of {:db db :config config})
-            s (session-of h)
+            s (session-of h conn)
             r (h {:request-method :get :uri "/app/set/lea/wants.txt"
                   :headers        {"cookie" (:cookie s)}})
             body (:body r)]
@@ -475,9 +494,9 @@
 
 (deftest deck-rename-and-blank-name-are-refused
   (with-db
-    (fn [{:keys [db]}]
+    (fn [{:keys [db conn]}]
       (let [h (handler-of {:db db :config config})
-            s (session-of h)
+            s (session-of h conn)
             _  (post-with-session h s "/app/decks" {"name" "Affinity"})
             id (str (:id (first (q/list-decks db))))]
         (testing "rename"
@@ -500,7 +519,7 @@
     (fn [{:keys [db conn]}]
       (add-card! conn {:id "c9" :name "Ornithopter" :number "1"})
       (let [h (handler-of {:db db :config config})
-            s (session-of h)
+            s (session-of h conn)
             _  (post-with-session h s "/app/decks" {"name" "D"})
             id (:id (first (q/list-decks db)))
             main (fn [] (:main-cards (q/deck-by-id db id)))]
@@ -519,9 +538,9 @@
 
 (deftest update-page-rejects-an-unknown-kind
   (with-db
-    (fn [{:keys [db]}]
+    (fn [{:keys [db conn]}]
       (let [h (handler-of {:db db :config config})
-            s (session-of h)
+            s (session-of h conn)
             r (post-with-session h s "/app/update" {"kind" "reimport-everything"})]
         ;; Refused with a flash on the update page, not a crash.
         (is (= 302 (:status r)))

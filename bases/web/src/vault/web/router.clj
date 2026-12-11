@@ -96,11 +96,11 @@
        {:get health-response}]
 
       ["/sign-in"
-       {:get  access/sign-in-page-handler
-        :post access/sign-in-handler}]
+       {:get  (access/sign-in-page-handler db)
+        :post (access/sign-in-handler db)}]
 
       ["/sign-out"
-       {:post access/sign-out-handler}]
+       {:post (access/sign-out-handler db)}]
 
       ["/dashboard"
        {:middleware [web-request/require-session]}

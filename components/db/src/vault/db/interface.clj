@@ -5,6 +5,8 @@
    `get-meta` reads the meta table's freshness timestamps."
   (:require [vault.db.components.db :as db-components]
             [vault.db.migrator :as migrator]
+            [vault.db.password :as password]
+            [vault.db.users :as users]
             [vault.db.vault :as vault]))
 
 (def new-database db-components/new-database)
@@ -17,6 +19,24 @@
    reaches the meta table through, so it does not require inside the brick."
   [ds key & [default]]
   (vault/get-meta ds key default))
+
+(def find-user-by-email users/find-user-by-email)
+
+(def create-user! users/create-user!)
+
+(def authenticate users/authenticate)
+
+(def any-users? users/any-users?)
+
+(defn hash-password
+  "A PBKDF2 hash of `password`, in the stored form `verify` reads back."
+  [password]
+  (password/hash-password password))
+
+(defn verify-password
+  "Whether `password` matches a stored hash."
+  [password hash]
+  (password/verify-password password hash))
 
 (defn migrate!
   "Applies every pending migration to `conn`. Idempotent."

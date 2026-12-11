@@ -1,7 +1,10 @@
 (ns vault.web.handlers.access
-  "The sign-in and sign-out pages and handlers. The skeleton's one user is
-   `demo@vault.test` / `vault`; a real system reads its users from a table."
-  (:require [vault.page-shell.interface :as page-shell]
+  "The sign-in and sign-out handlers. There is no skeleton user any more:
+   the pair is checked against the users table, through the datasource the
+   factory shape receives, and a sign-in writes the row's identity - never
+   its hash - into the session."
+  (:require [vault.db.interface :as db]
+            [vault.page-shell.interface :as page-shell]
             [vault.session.interface :as session]
             [vault.web-request.interface :as web-request]
             [vault.web_ui.interface :as views]))
@@ -24,39 +27,42 @@
        (views/text-field {:label "Password" :name "password" :type "password"
                           :required? true})]
       [:div {:class "mt-6"}
-       [:button {:type "submit" :class "btn btn-primary w-full"} "Sign in"]]]
-     [:p {:class "text-xs text-base-content/70 text-center mt-4"}
-      "The skeleton signs in as demo@vault.test with the password vault."]]]))
+       [:button {:type "submit" :class "btn btn-primary w-full"} "Sign in"]]]]]))
 
 (defn sign-in-page-handler
   "Renders the sign-in page. A signed-in visitor goes to the dashboard."
-  [request]
-  (if (session/signed-in? request)
-    {:status  302
-     :headers {"Location" "/dashboard"}
-     :body    ""}
-    (web-request/html (sign-in-page {}))))
-
-(defn sign-in-handler
-  "Checks the posted pair and writes the user into the session. A refused
-   sign-in re-renders the page with the error and the email kept."
-  [request]
-  (let [email    (web-request/trimmed (:form-params request) "email")
-        password (web-request/trimmed (:form-params request) "password")
-        user     (session/authenticate email password)]
-    (if user
+  [db]
+  (fn [request]
+    (if (session/signed-in? request)
       {:status  302
        :headers {"Location" "/dashboard"}
-       :body    ""
-       :session {:user user}}
-      (web-request/html
-       (sign-in-page {:error  "That email and password do not match."
-                      :values {:email email}})))))
+       :body    ""}
+      (web-request/html (sign-in-page {})))))
+
+(defn sign-in-handler
+  "Checks the posted pair against the users table and writes the user into
+   the session. A refused sign-in re-renders the page with the error and the
+   email kept."
+  [db]
+  (fn [request]
+    (let [email    (web-request/trimmed (:form-params request) "email")
+          password (web-request/trimmed (:form-params request) "password")
+          user     (when (and email password)
+                     (db/authenticate db email password))]
+      (if user
+        {:status  302
+         :headers {"Location" "/dashboard"}
+         :body    ""
+         :session {:user user}}
+        (web-request/html
+         (sign-in-page {:error  "That email and password do not match."
+                        :values {:email email}}))))))
 
 (defn sign-out-handler
   "Clears the session and goes to the sign-in page."
-  [_request]
-  {:status  302
-   :headers {"Location" "/sign-in"}
-   :body    ""
-   :session nil})
+  [_db]
+  (fn [_request]
+    {:status  302
+     :headers {"Location" "/sign-in"}
+     :body    ""
+     :session nil}))
