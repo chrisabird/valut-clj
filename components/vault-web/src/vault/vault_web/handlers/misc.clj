@@ -1,17 +1,24 @@
 (ns vault.vault-web.handlers.misc
-  "The three screens left: the sell listing, the update screen, and stats.
+  "The four screens left: the sell listing, the update screen, stats, and the
+   one-time legacy migration.
 
    The sell screen is its own question rather than another filter on the set
    pages - what in the play pile has quietly become worth more than the game
    it was kept for - and reads every filter through the vocabulary, dropping
    what it does not recognise. The update screen reads the job's in-memory
-   state and the database's freshness timestamps."
-  (:require [next.jdbc :as jdbc]
+   state and the database's freshness timestamps. The legacy screen is the
+   migration's face: a path in, a report out, and the target always the app's
+   own database."
+  (:require [clojure.java.io :as io]
+            [clojure.string :as str]
+            [next.jdbc :as jdbc]
             [ring.util.response :as resp]
             [vault.db.interface :as db]
+            [vault.db.legacy :as legacy]
             [vault.db.queries :as q]
             [vault.vault-web.updater :as updater]
             [vault.vault-web.vocabulary :as vocab]
+            [vault.vault-web.views.migrate-legacy :as migrate-views]
             [vault.vault-web.views.sell :as sell-views]
             [vault.vault-web.views.stats :as stats-views]
             [vault.vault-web.views.update :as update-views]
@@ -113,3 +120,80 @@
       (resp/redirect (if error
                        (str "/app/update?saved=refused")
                        "/app/update")))))
+
+(defn- first-param
+  "A form field's first value as a trimmed string, or nil."
+  [request key]
+  (when-let [v (web-request/first-value (:form-params request) key)]
+    (let [s (str/trim (str v))]
+      (when (seq s) s))))
+
+(defn- target-url
+  "The app's own database URL, read off the datasource in hand: the Hikari
+   pool carries its JDBC spec, and the spec carries the SQLite sub-URL. This
+   is the one place the target could come from - the legacy screen never
+   accepts a target from its form."
+  [db]
+  (when-let [subname (some-> (get-in (meta db) [:jdbcspec]) .getSubname)]
+    (str "jdbc:sqlite:" subname)))
+
+(defn- readable-file?
+  "A path the server can actually open: an existing, readable, regular file."
+  [path]
+  (let [f (io/file path)]
+    (and (.exists f) (.isFile f) (.canRead f))))
+
+(defn migrate-legacy-handler
+  "The one-time legacy migration, in the browser. `db` is the app's own
+   datasource - the migration's target, always; the form only ever names the
+   source file. Check renders the compatibility report read-only. Migrate is
+   destructive and needs the confirmation checkbox; every refusal - no path,
+   a path that is not a readable file, a missing confirmation, an
+   incompatible source - comes back as an inline error on the page, never a
+   stack trace."
+  [db]
+  (fn [request]
+    (let [path    (first-param request "legacy")
+          action  (first-param request "action")
+          confirm (= "yes" (first-param request "confirm"))
+          user    (user-of request)
+          render  (fn [page]
+                    (web-request/html
+                     (migrate-views/migrate-legacy-page
+                      (merge {:user user :path path} page))))]
+      (case action
+        "check"
+        (if (and path (readable-file? path))
+          (try
+            (render {:report (legacy/check! path)})
+            (catch Exception _
+              (render {:error "That file is not a readable SQLite database."})))
+          (render {:error "The legacy database file was not found."}))
+
+        "migrate"
+        (cond
+          (not path)
+          (render {:error "The legacy database file was not found."})
+
+          (not (readable-file? path))
+          (render {:error "The legacy database file was not found."})
+
+          (not confirm)
+          (render {:error "Migrate was refused: tick the confirmation first."})
+
+          :else
+          (let [url (target-url db)]
+            (if-not url
+              (render {:error "The app's database has no file URL to migrate into."})
+              (try
+                (render {:report (legacy/migrate! path url)})
+                (catch clojure.lang.ExceptionInfo e
+                  (if (= :not-compatible (:type (ex-data e)))
+                    (render {:error (str "The legacy database is not compatible: "
+                                         (pr-str (:missing (ex-data e))))})
+                    (throw e)))
+                (catch Exception _
+                  (render {:error "The migration failed. Nothing was copied."}))))))
+
+        ;; Anything else - a bare GET or a made-up action - is the plain form.
+        (render {})))))

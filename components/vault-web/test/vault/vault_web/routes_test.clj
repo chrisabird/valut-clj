@@ -146,6 +146,23 @@
                   ["INSERT INTO cards (id, name, set_code, collector_number, mana_cost, type_line, colors, rarity, price_eur, released_at) VALUES (?, ?, ?, ?, '{1}{R}', ?, ?, ?, ?, '1993-07-01')"
                    id name set-code number "Instant" colors rarity price])))
 
+(defn- temp-legacy-file
+  "A real, readable SQLite file the legacy screen can be pointed at: migrated
+   to the same schema, so the check's happy path finds the tables it needs.
+   Deleted afterwards, wal and shm included."
+  [f]
+  (let [path (.getAbsolutePath f)]
+    (try
+      (let [conn (jdbc/get-connection (str "jdbc:sqlite:" path))]
+        (try
+          (jdbc/execute! conn ["PRAGMA foreign_keys = ON"])
+          (migrator/migrate! conn)
+          (finally (.close conn))))
+      (finally
+        (doseq [p [path (str path "-wal") (str path "-shm")]]
+          (.delete (java.io.File. p)))))
+    path))
+
 (deftest every-screen-answers
   (with-db
     (fn [{:keys [db conn]}]
@@ -583,3 +600,50 @@
         ;; Refused with a flash on the update page, not a crash.
         (is (= 302 (:status r)))
         (is (= "/app/update?saved=refused" (get-in r [:headers "Location"])))))))
+
+(deftest legacy-screen-renders-check-and-migrate
+  (with-db
+    (fn [{:keys [db conn]}]
+      (let [h (handler-of {:db db :config config})
+            s (session-of h conn)
+            r (h {:request-method :get :uri "/app/migrate-legacy"
+                  :headers        {"cookie" (:cookie s)}})
+            body (:body r)]
+        (is (= 200 (:status r)))
+        (is (re-find #"<!DOCTYPE html>" body) "the screen is a page")
+        (testing "the form is the one field it allows"
+          (is (re-find #"name=\"legacy\"" body) "the path field is there"))
+        (testing "both actions are on the page"
+          (is (re-find #"name=\"action\"[^>]*value=\"check\"" body)
+              "the check action is there")
+          (is (re-find #"name=\"action\"[^>]*value=\"migrate\"" body)
+              "the migrate action is there"))
+        (testing "the one-time, overwriting note is visible"
+          (is (re-find #"I understand this overwrites" body)
+              "the confirmation checkbox is on the form"))))))
+
+(deftest legacy-screen-refuses-a-path-that-is-not-a-file
+  (with-db
+    (fn [{:keys [db conn]}]
+      (let [h (handler-of {:db db :config config})
+            s (session-of h conn)
+            r (post-with-session h s "/app/migrate-legacy"
+                                 {"legacy" "/definitely/not/a/file.db"
+                                  "action" "check"})]
+        (is (= 200 (:status r)))
+        (is (re-find #"not found" (:body r))
+            "the refusal says so inline")))))
+
+(deftest legacy-migrate-without-confirmation-is-refused
+  (with-db
+    (fn [{:keys [db conn]}]
+      (let [h     (handler-of {:db db :config config})
+            s     (session-of h conn)
+            legacy (temp-legacy-file (java.io.File/createTempFile "legacy-ok" ".sqlite"))]
+        ;; A real, readable file - but the destructive action must still refuse
+        ;; without the checkbox.
+        (let [r (post-with-session h s "/app/migrate-legacy"
+                                   {"legacy" legacy "action" "migrate"})]
+          (is (= 200 (:status r)))
+          (is (re-find #"confirm" (:body r))
+              "the refusal asks for the confirmation"))))))

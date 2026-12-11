@@ -56,8 +56,8 @@ Run from `projects/web`:
 |--------------------------------------------|-----------------------------------------------|--------------------|
 | `clojure -M:migrate`                       | Apply pending migrations, exit                | `mise run migrate` |
 | `clojure -M:stats`                         | Database size, counts, timestamps (I1)        | `mise run stats`   |
-| `clojure -M:migrate-vault --check <db>`    | Report legacy compatibility, write nothing    | `mise run db:check-legacy` |
-| `clojure -M:migrate-vault <old> <new>`     | Copy a legacy vault.db into a migrated target | `mise run db:migrate-legacy` |
+| `clojure -M:migrate-vault --check <db>`    | Report legacy compatibility, write nothing    | `mise run db:check-legacy` (escape hatch) |
+| `clojure -M:migrate-vault <old> <new>`     | Copy a legacy vault.db into a migrated target | `mise run db:migrate-legacy` (escape hatch) |
 | `clojure -M -m vault.web.main`             | Run the web service                           | `mise run dev`     |
 | `clojure -M:import`                        | Full Scryfall import                          | `mise run import`  |
 | `clojure -M:import --prices-only`          | Refresh prices only                           | `mise run prices`  |
@@ -69,7 +69,26 @@ there is no separate import project.
 ## Legacy data migration (A7)
 
 The original vault is already SQLite with the same six tables, so migrating a
-user's existing `vault.db` is verification + copy, not conversion:
+user's existing `vault.db` is verification + copy, not conversion.
+
+**The primary path is the screen**: sign in and open `/app/migrate-legacy`
+(under the same guard as every `/app` screen). The form takes one field -
+the path to the legacy `vault.db` - and offers two actions:
+
+- **Check** runs the compatibility verification read-only: the verdict, what
+  is missing per table, and every present table's row count. It writes
+  nothing.
+- **Migrate** copies the rows into the app's own database. It is destructive
+  and overwrites the target, so the form makes you tick an explicit
+  confirmation first; the POST is refused without it. Every refusal - no
+  path, a path that is not a readable file, a missing confirmation, an
+  incompatible source - comes back as an inline error on the page, never a
+  stack trace.
+
+The target is always the app's own configured database; the form never
+accepts one.
+
+The command line remains as an operator escape hatch:
 
 1. `clojure -M:migrate-vault --check /path/to/vault.db` - reports compatibility
    and row counts. Exit code 1 when incompatible; nothing is written.

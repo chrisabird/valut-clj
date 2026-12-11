@@ -64,6 +64,12 @@
               ["/app/stats"
                {:get (misc/stats-handler db)}]
 
+              ;; The one-time legacy migration: the form and its two actions.
+              ;; The target is the app's own database, never a form field.
+              ["/app/migrate-legacy"
+               {:get  (misc/migrate-legacy-handler db)
+                :post (misc/migrate-legacy-handler db)}]
+
               ;; The two deck screens: the list and its create, one deck and
               ;; its mutations.
               ["/app/decks"

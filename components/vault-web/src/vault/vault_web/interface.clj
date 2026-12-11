@@ -40,6 +40,9 @@
 (def start-update-handler misc/start-update-handler)
 (def stats-handler misc/stats-handler)
 
+;; The one-time legacy migration screen.
+(def migrate-legacy-handler misc/migrate-legacy-handler)
+
 ;; The background job's state, for a base that shows progress elsewhere.
 (def updater-status updater/status)
 (def updater-start updater/start)
