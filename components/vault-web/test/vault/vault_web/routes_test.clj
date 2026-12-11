@@ -1,0 +1,528 @@
+(ns vault.vault-web.routes-test
+  "The vault screens, end to end through the real router: every route the
+   module mounts, answered against a fresh migrated database.
+
+   These are the migration's promise in executable form - the screens the
+   original served at /sets, /set/<code>, /search, /card/<id>, /sell,
+   /update and /decks all exist here under /app, render a 200 with the page
+   shell around them, and keep the original's rules where a request can see
+   them: an unknown card goes home, a wants.txt is a download, a holding save
+   writes and comes back.
+
+   **A POST needs the session it came from**, as everywhere in this workspace:
+   the middleware decodes the session from the request's cookie, so a test
+   that writes does what a browser does - GET the page, keep the `Set-Cookie`,
+   send it back with the CSRF token the page injected. `sign-in` and
+   `post-with-session` below are that, ported from the router test."
+  (:require [cheshire.core :as json]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
+            [next.jdbc :as jdbc]
+            [vault.db.migrator :as migrator]
+            [vault.db.queries :as q]
+            [vault.module.interface :as module]
+            [vault.notes-web.interface :as notes-web]
+            [vault.vault-web.interface :as vault-web]
+            [vault.web.router :as router]))
+
+(def ^:private config
+  {:port    0
+   :session {:secret "dev-cookie-secret-change-in-production"
+             :max-age 28800}})
+
+(defn- with-db
+  "Runs `f` against a handler over a fresh, migrated SQLite file that is
+   deleted afterwards. Every test gets its own file."
+  [f]
+  (let [path (.getAbsolutePath (java.io.File/createTempFile "vault-routes" ".db"))]
+    (try
+      (let [conn (jdbc/get-connection (str "jdbc:sqlite:" path))]
+        (try
+          (jdbc/execute! conn ["PRAGMA foreign_keys = ON"])
+          (migrator/migrate! conn)
+          (f {:db     {:datasource conn}
+             :config config
+             :conn   conn})
+          (finally (.close conn))))
+      (finally
+        (doseq [p [path (str path "-wal") (str path "-shm")]]
+          (.delete (java.io.File. p)))))))
+
+(defn- handler-of
+  "The web handler over a system-shaped map, as `router/handler` reads it.
+   The modules are installed the way the base's `new-system` installs them,
+   because the router lists each one's routes from that global list at
+   request time."
+  [{:keys [db config]}]
+  (module/install! [vault-web/module notes-web/module])
+  (router/handler {:config config :db db}))
+
+(defn- set-cookie
+  "The `Set-Cookie` of a response, as a string. Ring gives a vector when a
+   response sets more than one."
+  [response]
+  (let [sc (get-in response [:headers "Set-Cookie"])]
+    (cond (string? sc) sc
+          (sequential? sc) (first sc)
+          :else nil)))
+
+(defn- csrf-token
+  "The token a page injected, read out of its `<meta name=\"csrf-token\">` tag,
+   which the session middleware puts in every HTML answer's head. The hidden
+   `_csrf` form input is the fallback, for a body that carries one without a
+   meta tag. Hiccup writes attributes in alphabetical order, so each pattern
+   matches one attribute on its own. Returns nil when the body has neither."
+  [body]
+  (when (string? body)
+    (or (when-let [[_ meta] (re-find #"<meta[^>]*content=\"([^\"]+)\"[^>]*name=\"csrf-token\"" body)]
+          meta)
+        (when-let [[_ input] (re-find #"<input[^>]*name=\"_csrf\"[^>]*value=\"([^\"]+)\"" body)]
+          input))))
+
+(defn- sign-in
+  "What a browser does: GET the sign-in page, keep its cookie and its token,
+   then POST the pair back with both. Returns the signed-in response."
+  [h]
+  (let [form   (h {:request-method :get :uri "/sign-in"})
+        cookie (set-cookie form)]
+    (h {:request-method :post :uri "/sign-in"
+        :form-params    {"email"    "demo@vault.test"
+                         "password" "vault"
+                         "_csrf"    (csrf-token (:body form))}
+        :headers        {"cookie" cookie}})))
+
+(defn- session-of
+  "The browser state a signed-in user has: the cookie from the sign-in POST,
+   and the dashboard page that follows it, whose body carries the CSRF token."
+  [h]
+  (let [signed (sign-in h)]
+    {:cookie (set-cookie signed)
+     :page   (h {:request-method :get :uri "/dashboard"
+                 :headers        {"cookie" (set-cookie signed)}})}))
+
+(defn- post-with-session
+  "A form POST from the signed-in session: the cookie the sign-in set, plus
+   the CSRF token of whatever page the session last saw."
+  ([h session uri] (post-with-session h session uri {}))
+  ([h session uri form-params]
+   (h {:request-method :post
+       :uri            uri
+       :form-params    (merge {"_csrf" (csrf-token (:body (session :page)))}
+                              form-params)
+       :headers        {"cookie" (session :cookie)}})))
+
+(defn- add-set!
+  [conn & {:keys [code name] :or {code "lea" name "Alpha"}}]
+  (jdbc/execute! conn
+                 ["INSERT OR REPLACE INTO sets (code, name, card_count) VALUES (?, ?, ?)"
+                  code name 302]))
+
+(defn- add-card!
+  ([conn] (add-card! conn {}))
+  ([conn {:keys [id name set-code number rarity colors price]
+          :or   {id "c1" name "Lightning Bolt" set-code "lea" number "161"
+                 rarity "common" colors "R" price 10.0}}]
+   (jdbc/execute! conn
+                  ["INSERT INTO cards (id, name, set_code, collector_number, mana_cost, type_line, colors, rarity, price_eur, released_at) VALUES (?, ?, ?, ?, '{1}{R}', ?, ?, ?, ?, '1993-07-01')"
+                   id name set-code number "Instant" colors rarity price])))
+
+(deftest every-screen-answers
+  (with-db
+    (fn [{:keys [db conn]}]
+      (add-set! conn)
+      (add-card! conn)
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)]
+        (testing "the session's pages carry the CSRF token the writes need"
+          (is (some? (csrf-token (:body (s :page))))
+              "a signed-in page injects the token"))
+        (testing "the five filter-and-list screens, signed in"
+          (doseq [uri ["/app/sets" "/app/search" "/app/decks" "/app/sell" "/app/update"]]
+            (let [r (h {:request-method :get :uri uri
+                        :headers        {"cookie" (:cookie s)}})]
+              (is (= 200 (:status r)) (str uri " answered " (:status r)))
+              (is (re-find #"<!DOCTYPE html>" (:body r)) (str uri " is a page")))))
+        (testing "the two record screens"
+          (doseq [uri ["/app/set/lea" "/app/card/c1"]]
+            (let [r (h {:request-method :get :uri uri
+                        :headers        {"cookie" (:cookie s)}})]
+              (is (= 200 (:status r)) (str uri " answered " (:status r)))
+              (is (re-find #"<!DOCTYPE html>" (:body r)) (str uri " is a page")))))))))
+
+(deftest unknown-paths-under-app-are-404
+  (with-db
+    (fn [{:keys [db]}]
+      (let [h (handler-of {:db db :config config})]
+        (testing "the module mounts real routes, so a made-up path still 404s"
+          (let [r (h {:request-method :get :uri "/app/definitely-not-a-route"})]
+            (is (= 404 (:status r)))))))))
+
+(deftest unknown-card-goes-home
+  (with-db
+    (fn [{:keys [db]}]
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)
+            r (h {:request-method :get :uri "/app/card/does-not-exist"
+                  :headers        {"cookie" (:cookie s)}})]
+        (is (= 302 (:status r)) "an unknown printing redirects, as the original does")
+        (is (= "/dashboard" (get-in r [:headers "Location"])))))))
+
+(deftest wants-txt-is-a-download
+  (with-db
+    (fn [{:keys [db conn]}]
+      (add-set! conn)
+      (add-card! conn {:id "c9" :name "Birds of Paradise" :number "1G"})
+      ;; One playable copy, no collection copy: the card is missing, so the
+      ;; want list carries it.
+      (q/set-holding! db "c9" {:owned 0 :play 1})
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)
+            r (h {:request-method :get :uri "/app/set/lea/wants.txt"
+                  :headers        {"cookie" (:cookie s)}})]
+        (is (= 200 (:status r)))
+        (is (= "text/plain; charset=utf-8"
+               (get-in r [:headers "Content-Type"])))
+        (is (re-find #"attachment; filename=\"lea-wants.txt\""
+                     (get-in r [:headers "Content-Disposition"])))))))
+
+(deftest holding-save-writes
+  (with-db
+    (fn [{:keys [db conn]}]
+      (add-set! conn)
+      (add-card! conn)
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)
+            ;; The form's field names are the schema's four count columns, not
+            ;; the row's read aliases: `counts-from` reads each column by name
+            ;; and keeps a stored count a field does not mention.
+            r (post-with-session h s "/app/card/c1/holding"
+                                 {"collection" "2" "playable" "0"
+                                  "next"       "/app/card/c1"})]
+        (is (= 302 (:status r)) "a save returns to where it came from")
+        ;; The design deliberately redirects to `?saved=`, not to the bare
+        ;; path the Flask original flashed to: every screen reads the outcome
+        ;; back with `saved-toast`, which only fires on that parameter.
+        (is (= "/app/card/c1?saved=saved" (get-in r [:headers "Location"])))
+        (let [card (q/card-by-id db "c1")]
+          (is (= 2 (:collection card)) "the collection count was written")
+          (is (= 0 (:playable card)) "the playable count was written"))))))
+
+(deftest api-holding-saves-without-a-reload
+  (with-db
+    (fn [{:keys [db conn]}]
+      (add-set! conn)
+      (add-card! conn {:price 10.0})
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)
+            ;; The tick list's fetch: JSON body, token in the header. The
+            ;; token comes from the page the session last saw, as the form
+            ;; path reads it - a fetch cannot read a form field.
+            token (csrf-token (:body (:page s)))
+            r (h {:request-method :post
+                  :uri            "/app/api/holding"
+                  :headers        {"cookie" (:cookie s)
+                                   "x-csrf-token" token
+                                   "content-type" "application/json"}
+                  :body           (json/generate-string
+                                   {"card_id" "c1" "collection" 3})})]
+        (is (= 200 (:status r)))
+        (is (= "application/json; charset=utf-8"
+               (get-in r [:headers "Content-Type"])))
+        (testing "the response carries the row's new state"
+          (let [body (json/parse-string (:body r) true)]
+            (is (= "c1" (:card-id body)))
+            (is (= 3 (:owned-total body))))
+          (let [card (q/card-by-id db "c1")]
+            (is (= 3 (:collection card)) "the JSON save wrote the count"))))))
+
+(deftest deck-create-and-delete
+  (with-db
+    (fn [{:keys [db]}]
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)
+            created (post-with-session h s "/app/decks"
+                                       {"name" "Burn" "notes" "goblins and bolts"})]
+        (is (= 302 (:status created)))
+        (let [decks (q/list-decks db)]
+          (is (= 1 (count decks)))
+          (is (= "Burn" (:name (first decks))))
+          (let [id (str (:id (first decks)))]
+            (testing "the deck's page renders"
+              (let [r (h {:request-method :get :uri (str "/app/deck/" id)
+                          :headers        {"cookie" (:cookie s)}})]
+                (is (= 200 (:status r)))))
+            (testing "delete removes it"
+              (let [r (post-with-session h s (str "/app/deck/" id "/delete"))]
+                (is (= 302 (:status r)))
+                (is (empty? (q/list-decks db)))))))))))
+
+;; ── The ported rules of the original's test_app.py ─────────────────────────
+;; The API tests are the important ones: the tick lists save without
+;; reloading, so a save that quietly loses a note or a grade, or that answers
+;; a broken request with a 200, is a silent data bug rather than a visible
+;; failure.
+
+(defn- api-post
+  "The tick list's JSON save: content-type, header token, JSON body."
+  [h session body]
+  (h {:request-method :post
+      :uri            "/app/api/holding"
+      :headers        {"cookie"       (:cookie session)
+                       "x-csrf-token" (csrf-token (:body (:page session)))
+                       "content-type" "application/json"}
+      :body           (json/generate-string body)}))
+
+(defn- api-body
+  "A parsed JSON API response body."
+  [r]
+  (json/parse-string (:body r) true))
+
+(deftest form-save-keeps-the-counts-it-did-not-mention
+  (with-db
+    (fn [{:keys [db conn]}]
+      (add-set! conn)
+      (add-card! conn {:price 1.0})
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)]
+        ;; A partial request must not wipe the counts it did not mention: a
+        ;; foil-only payload would erase the regular copies of a card owned in
+        ;; both. Two form saves, each mentioning a different subset.
+        (post-with-session h s "/app/card/c1/holding"
+                           {"collection" "1" "playable" "2" "playable-foil" "3"})
+        (post-with-session h s "/app/card/c1/holding"
+                           {"collection-foil" "1"})
+        (let [row (q/card-by-id db "c1")]
+          (is (= [1 2 3 1] [(:collection row) (:playable row)
+                            (:playable-foil row) (:collection-foil row)])))))))
+
+(deftest form-save-without-notes-keeps-the-note
+  (with-db
+    (fn [{:keys [db conn]}]
+      (add-set! conn)
+      (add-card! conn {:price 1.0})
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)
+            note-of (fn []
+                      (:notes (jdbc/execute-one!
+                               db ["SELECT notes FROM holdings WHERE card_id = 'c1'"]
+                               {:builder-fn next.jdbc.result-set/as-unqualified-kebab-maps})))]
+        ;; Only the card detail page submits a notes field; a save from a tick
+        ;; list must not erase what was written there.
+        (post-with-session h s "/app/card/c1/holding"
+                           {"collection" "1" "notes" "German printing"})
+        (is (= "German printing" (note-of)))
+        (post-with-session h s "/app/card/c1/holding"
+                           {"collection" "2" "playable" "0" "playable-foil" "0"})
+        (is (= "German printing" (note-of))
+            "a save that did not mention notes leaves them alone")))))
+
+(deftest form-save-clamps-negatives-and-keeps-unparseable
+  (with-db
+    (fn [{:keys [db conn]}]
+      (add-set! conn)
+      (add-card! conn {:price 1.0})
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)]
+        (post-with-session h s "/app/card/c1/holding"
+                           {"collection" "-5" "playable" "x" "playable-foil" "0"})
+        (let [row (q/card-by-id db "c1")]
+          (is (= 0 (:collection row)) "a negative clamps to zero, not an error page")
+          (is (nil? (:playable row)) "an unparseable count keeps the stored value"))))))
+
+(deftest unknown-card-holding-post-goes-home
+  (with-db
+    (fn [{:keys [db]}]
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)
+            r (post-with-session h s "/app/card/does-not-exist/holding"
+                                 {"collection" "1"})]
+        (is (= 302 (:status r)))
+        (is (= "/dashboard" (get-in r [:headers "Location"])))))))
+
+(deftest api-save-returns-the-rows-new-state
+  (with-db
+    (fn [{:keys [db conn]}]
+      (add-set! conn)
+      (add-card! conn {:price 1.0})
+      ;; The foil price rides on the same row: seeded directly, since the
+      ;; route fixture's add-card! carries price_eur only.
+      (jdbc/execute! conn ["UPDATE cards SET price_eur_foil = 4.0 WHERE id = 'c1'"])
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)
+            r (api-post h s {"card_id" "c1" "collection" 1 "playable-foil" 2})]
+        (is (= 200 (:status r)))
+        (let [body (api-body r)]
+          (is (= 3 (:owned-total body)))
+          ;; Each finish at its own price: 1 regular at EUR 1 + 2 foil at EUR 4.
+          (is (= "€9.00" (:value-text body)))
+          (is (= 1 (get body "collection")))
+          (is (= 2 (get body "playable-foil"))))))))
+
+(deftest api-save-giving-up-a-copy-returns-its-cleared-grade
+  (with-db
+    (fn [{:keys [db conn]}]
+      (add-set! conn)
+      (add-card! conn {:price 1.0})
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)]
+        ;; The grade comes back from the server: it clears the grade of a copy
+        ;; just given up, and the row has to show that rather than the pick
+        ;; that no longer applies.
+        (api-post h s {"card_id" "c1" "collection" 1 "condition" "NM"})
+        (is (= "NM" (:condition (q/card-by-id db "c1"))))
+        (let [body (api-body (api-post h s {"card_id" "c1" "collection" 0}))]
+          (is (= 0 (:owned-total body)))
+          (is (nil? (get body "condition")) "the cleared grade is echoed"))))))
+
+(deftest api-save-with-no-counts-keeps-everything-stored
+  (with-db
+    (fn [{:keys [db conn]}]
+      (add-set! conn)
+      (add-card! conn {:price 1.0})
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)]
+        (api-post h s {"card_id" "c1" "collection" 1 "condition" "MT"})
+        (let [body (api-body (api-post h s {"card_id" "c1"}))]
+          (is (= 1 (get body "collection")))
+          (is (= "MT" (get body "condition")))
+          (is (= 1 (:owned-total body))))))))
+
+(deftest api-unknown-card-is-404
+  (with-db
+    (fn [{:keys [db]}]
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)
+            r (api-post h s {"card_id" "nope"})]
+        (is (= 404 (:status r)))))))
+
+(deftest api-malformed-counts-keep-the-stored-value
+  (with-db
+    (fn [{:keys [db conn]}]
+      (add-set! conn)
+      (add-card! conn {:price 1.0})
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)]
+        (api-post h s {"card_id" "c1" "playable" 3})
+        (let [body (api-body (api-post h s {"card_id" "c1" "playable" "many"}))]
+          (is (= 3 (get body "playable")) "a word keeps the stored count"))))))
+
+(deftest api-all-zero-deletes-and-prices-nothing
+  (with-db
+    (fn [{:keys [db conn]}]
+      (add-set! conn)
+      (add-card! conn {:price 1.0})
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)]
+        (api-post h s {"card_id" "c1" "collection" 1})
+        (let [body (api-body (api-post h s {"card_id" "c1" "collection" 0}))]
+          (is (= 0 (:owned-total body)))
+          (is (empty? (:value-text body)) "no copies: no value shown"))
+        (is (= 0 (:collection (q/card-by-id db "c1")))
+            "the holdings row is gone; the printing itself is not"))))))
+
+(deftest set-detail-rejects-unknown-filter-choices
+  (with-db
+    (fn [{:keys [db conn]}]
+      (add-set! conn)
+      (add-card! conn)
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)]
+        ;; A filter choice outside the vocabulary is dropped, not passed
+        ;; through - the same rule the sell screen follows.
+        ;; A ring request carries its query as :query-params, never glued
+        ;; onto :uri - the router matches the path alone.
+        (doseq [qs [{"collection" "nonsense" "play" "alsononsense"}
+                    {"page" "2"}
+                    {"page" "not-a-number"}]]
+          (let [r (h {:request-method :get
+                      :uri            "/app/set/lea"
+                      :query-params   qs
+                      :headers        {"cookie" (:cookie s)}})]
+            (is (= 200 (:status r)) (str qs " answered " (:status r)))))))))
+
+(deftest sell-threshold-is-parsed-not-trusted
+  (with-db
+    (fn [{:keys [db]}]
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)]
+        ;; A blank box widens the screen; nonsense and negatives clamp rather
+        ;; than erroring.
+        (doseq [qs [{"min" ""} {"min" "abc"} {"min" "-10"}]]
+          (let [r (h {:request-method :get
+                      :uri            "/app/sell"
+                      :query-params   qs
+                      :headers        {"cookie" (:cookie s)}})]
+            (is (= 200 (:status r)) (str qs " answered " (:status r)))))))))
+
+(deftest wants-txt-carries-quantity-first-cardmarket-lines
+  (with-db
+    (fn [{:keys [db conn]}]
+      (add-set! conn)
+      (add-card! conn {:id "c9" :name "Birds of Paradise" :number "1G"})
+      (q/set-holding! db "c9" {:owned 0 :play 1})
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)
+            r (h {:request-method :get :uri "/app/set/lea/wants.txt"
+                  :headers        {"cookie" (:cookie s)}})
+            body (:body r)]
+        ;; One card per line, no header: anything Cardmarket cannot parse
+        ;; comes back flagged rather than ignored. Every line opens with its
+        ;; quantity.
+        (is (seq body) "the file is not empty")
+        (is (not (.startsWith ^String body "#")) "no comment header")
+        (doseq [line (seq (str/split-lines body))]
+          (is (re-matches #"[0-9]+ .*" line) (str "Cardmarket line: " line)))))))
+
+(deftest deck-rename-and-blank-name-are-refused
+  (with-db
+    (fn [{:keys [db]}]
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)
+            _  (post-with-session h s "/app/decks" {"name" "Affinity"})
+            id (str (:id (first (q/list-decks db))))]
+        (testing "rename"
+          (let [r (post-with-session h s (str "/app/deck/" id)
+                                     {"name" "Affinity v2" "notes" "n"})]
+            (is (= 302 (:status r)))
+            (is (= "Affinity v2" (:name (q/deck-by-id db (parse-long id)))))))
+        (testing "a blank name is refused with a flash, not a crash"
+          (let [r (post-with-session h s "/app/decks" {"name" "  "})]
+            (is (= 302 (:status r)))
+            (is (re-find #"refused" (get-in r [:headers "Location"]))))
+          (is (= 1 (count (q/list-decks db))) "the refused deck was not created"))
+        (testing "a deck that is gone redirects, as the original's does"
+          (let [r (h {:request-method :get :uri "/app/deck/999"
+                      :headers        {"cookie" (:cookie s)}})]
+            (is (= 302 (:status r)))))))))
+
+(deftest deck-card-add-edit-remove-round-trip
+  (with-db
+    (fn [{:keys [db conn]}]
+      (add-card! conn {:id "c9" :name "Ornithopter" :number "1"})
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)
+            _  (post-with-session h s "/app/decks" {"name" "D"})
+            id (:id (first (q/list-decks db)))
+            main (fn [] (:main-cards (q/deck-by-id db id)))]
+        (let [r (post-with-session h s (str "/app/deck/" id "/cards")
+                                   {"card-id" "c9" "section" "main" "quantity" "2"})]
+          (is (= 302 (:status r)))
+          (is (= 2 (main)) "two copies added"))
+        (let [r (post-with-session h s (str "/app/deck/" id "/cards/c9")
+                                   {"section" "main" "action" "set" "quantity" "3"})]
+          (is (= 302 (:status r)))
+          (is (= 3 (main)) "the count was set, not added to"))
+        (let [r (post-with-session h s (str "/app/deck/" id "/cards/c9")
+                                   {"section" "main" "action" "remove"})]
+          (is (= 302 (:status r)))
+          (is (= 0 (main)) "remove empties the section"))))))
+
+(deftest update-page-rejects-an-unknown-kind
+  (with-db
+    (fn [{:keys [db]}]
+      (let [h (handler-of {:db db :config config})
+            s (session-of h)
+            r (post-with-session h s "/app/update" {"kind" "reimport-everything"})]
+        ;; Refused with a flash on the update page, not a crash.
+        (is (= 302 (:status r)))
+        (is (= "/app/update?saved=refused" (get-in r [:headers "Location"])))))))

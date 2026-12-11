@@ -1,0 +1,18 @@
+;; A base is not a library. It declares only what it needs from the outside -
+;; the JVM libraries it calls directly - and never another brick of the
+;; workspace: `poly check` refuses that as error 112. Which components this base
+;; uses is a fact about the *project* that assembles it, and lives in
+;; `projects/web/deps.edn`.
+{:paths ["src" "resources"]
+
+ :deps
+ {com.stuartsierra/component {:mvn/version "1.2.0"}
+  hiccup/hiccup              {:mvn/version "2.0.0"}
+  metosin/reitit             {:mvn/version "0.10.0"}
+  org.clojure/clojure        {:mvn/version "1.12.7"}
+  ring/ring-core             {:mvn/version "1.15.5"}
+  ring/ring-jetty-adapter    {:mvn/version "1.15.5"}}
+
+ :aliases
+ {:test
+  {:extra-paths ["test" "test-resources"]}}}

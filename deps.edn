@@ -1,0 +1,48 @@
+;; The development project's classpath: every brick of the workspace, so a
+;; REPL or clojure-lsp started from the root sees all of them.
+;;
+;; A service's own classpath is `projects/<p>/deps.edn`; that is what `mise run
+;; dev` and `mise run test` use. This root alias is for editing the workspace as
+;; a whole, and for the `poly` tool, which expects the development project to
+;; exist. See `development/src/README.md`.
+{:aliases
+ {:dev
+  {:extra-paths ["development/src"]
+   :extra-deps  {org.clojure/clojure       {:mvn/version "1.12.7"}
+                 vault/web                 {:local/root "bases/web"}
+                 vault/config              {:local/root "components/config"}
+                 vault/db                  {:local/root "components/db"}
+                 vault/errors              {:local/root "components/errors"}
+                 vault/http                {:local/root "components/http"}
+                 vault/module              {:local/root "components/module"}
+                 vault/notes-web           {:local/root "components/notes-web"}
+                 vault/page-shell          {:local/root "components/page-shell"}
+                 vault/scryfall            {:local/root "components/scryfall"}
+                 vault/session             {:local/root "components/session"}
+                 vault/web-request         {:local/root "components/web-request"}
+                 vault/web-ui              {:local/root "components/web-ui"}}}
+
+  ;; The test classpath of the same set: `:dev` for the bricks, plus every
+  ;; brick's `test/` directory and the project's. A brick keeps its tests beside
+  ;; its source. Run it as `clojure -M:dev:test` - the two aliases compose, and
+  ;; `:test` alone carries no bricks.
+  :test
+  {:extra-paths ["bases/web/test"
+                 "components/config/test"
+                 "components/db/test"
+                 "components/errors/test"
+                 "components/http/test"
+                 "components/module/test"
+                 "components/notes-web/test"
+                 "components/page-shell/test"
+                 "components/scryfall/test"
+                 "components/session/test"
+                 "components/web-request/test"
+                 "components/web-ui/test"
+                 "projects/web/test"]
+   :extra-deps  {lambdaisland/kaocha {:mvn/version "1.91.1392"}}}
+
+  ;; The polylith CLI. `mise run poly -- <args>` runs it from anywhere.
+  :poly
+  {:main-opts  ["-m" "polylith.clj.core.poly-cli.core"]
+   :extra-deps {polylith/clj-poly {:mvn/version "0.3.33"}}}}}

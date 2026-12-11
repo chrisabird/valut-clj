@@ -1,0 +1,27 @@
+{:top-namespace "vault"
+ :interface-ns "interface"
+ :default-profile-name "default"
+ :dialects ["clj"]
+ :compact-views #{}
+ :vcs {:name "git"
+       :auto-add false}
+ :tag-patterns {:stable "^stable-.*"
+                :release "^v[0-].*"}
+ :template-data {:clojure-ver "1.12.7"}
+ ;; The development project is the workspace's own edit loop: the root `deps.edn`
+ ;; `:dev` alias, which puts every brick on one classpath. It ships no tests.
+ :projects {"development" {:alias "dev"}
+            ;; The import CLI (`clojure -M:import`, `mise run import`). Ships
+            ;; no tests of its own: the scryfall brick's tests run through the
+            ;; web project's suite.
+            "import"      {:alias "import"}
+            ;; The web service. `mise run test` runs its suite from
+            ;; `projects/web`, against `projects/web/tests.edn`, which names the
+            ;; test directories of every brick the service serves.
+            "web"         {:alias     "web"
+                           :test      {:config-file "tests.edn"}
+                           ;; `web-ui` is required by the base and by the other
+                           ;; components, never by a namespace of this project
+                           ;; itself, so the check would report it as unused.
+                           ;; It is not: it is what every screen renders with.
+                           :necessary ["web-ui"]}}}

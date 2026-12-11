@@ -1,0 +1,38 @@
+# Run the test suite on every push and pull request.
+#
+# Separate from docker.yml on purpose: that workflow only builds the image
+# when image-relevant paths change, but the rules under test here -- valuation,
+# deck reconciliation, the holding API -- live in components/ and can change
+# without touching anything the image build watches. A red suite should block
+# a merge even when the Dockerfile itself is untouched.
+
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install the Clojure CLI
+        run: |
+          curl -fsSL https://github.com/clojure/brew-install/releases/latest/download/linux-install.sh | sudo bash
+          sudo ln -sf /usr/local/clojure/bin/clj /usr/local/bin/clj 2>/dev/null || true
+          clj --version
+
+      # The suite runs against throwaway databases (TEST_DB_URL per J1) and
+      # never opens the dev one, so the checkout's copy of it is irrelevant.
+      - name: Run tests
+        run: cd projects/web && clojure -M:test

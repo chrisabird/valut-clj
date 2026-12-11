@@ -1,0 +1,176 @@
+/* ==========================================================================
+   Vault - Tailwind CSS 4 + DaisyUI 5 entry point
+   Build: `mise run css:build` (or `npm run build:css` from web/)
+   ========================================================================== */
+
+@import "tailwindcss";
+
+/* No built-in theme: `vault` below is the only theme, and the default. A page
+   sets `data-theme="vault"` (the page shell does), so there is no second
+   theme to fall back to. */
+@plugin "daisyui" {
+  themes: false;
+}
+
+/* --------------------------------------------------------------------------
+   1. Source paths - tell Tailwind where to scan for class usage
+   -------------------------------------------------------------------------- */
+
+/* The CLI scans its own directory, web/, which holds no markup. A brick that
+   is not named here loses its classes with no error. End a glob with a file
+   pattern: `components/*-web` alone matches no file. */
+@source "../../bases/web";
+@source "../../components/*-web/**/*";
+@source "../../components/page-shell";
+@source "../../components/web-ui";
+
+/* The vault module's own views live in a brick this glob does not match by
+   name, and the pip and rarity classes below are written as utilities of the
+   tokens further down - a class no file names is a class that does not exist. */
+@source "../../components/vault-web";
+
+/* --------------------------------------------------------------------------
+   2. Theme tokens a view names by class
+   -------------------------------------------------------------------------- */
+
+/* `font-heading`: a view names the heading face by this class, never by name.
+   The stack falls back to the system face, so the page is right even before a
+   webfont loads. */
+@theme {
+  --font-heading: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* The mana and rarity colours are Magic's own, not the theme's: they are
+   meanings with a fixed reading, so they are the same in every theme. The
+   pip and rarity chips are drawn from these tokens; the tokens are what keep
+   the palette in one place, not a rule per pip. */
+@theme {
+  --color-pip:        oklch(0.45 0.02 260);
+  --color-pip-w:      oklch(0.94 0.03 95);
+  --color-pip-u:      oklch(0.85 0.06 235);
+  --color-pip-b:      oklch(0.35 0.02 300);
+  --color-pip-r:      oklch(0.75 0.11 35);
+  --color-pip-g:      oklch(0.78 0.08 150);
+  --color-rar-common:   oklch(0.55 0.01 260);
+  --color-rar-uncommon: oklch(0.65 0.03 240);
+  --color-rar-rare:     oklch(0.72 0.10 85);
+  --color-rar-mythic:   oklch(0.62 0.14 40);
+  --color-rar-special:  oklch(0.58 0.10 320);
+  --color-rar-bonus:    oklch(0.58 0.10 320);
+}
+
+/* --------------------------------------------------------------------------
+   2b. The vault screens' own marks
+   -------------------------------------------------------------------------- */
+
+/* The foil columns of the card tables, tinted just enough to read as a
+   separate column at a glance - the tint is the only mark, because the header
+   already says which finish each column counts. The tint carries no meaning
+   the header does not: it is a scanning aid, not a legend. */
+.vault-foilcol {
+  background-color: color-mix(in oklch, var(--color-base-200) 55%, transparent);
+}
+
+/* A row a collection copy has been ticked on: a quiet success wash, so a
+   scan down the table finds the collected cards without reading every cell.
+   (The original's comment read "a row that only holds playable copies stays
+   plain" - superseded by the port: the playonly row is marked too, as the
+   original's own stylesheet marks it, so a ticked row and a reloaded page
+   agree.) */
+.vault-row-collected {
+  background-color: color-mix(in oklch, var(--color-success) 7%, transparent);
+}
+
+/* A row whose only copies are playable ones: the card is sleeved in a deck
+   but still missing from the collection. An error wash, distinct from the
+   collected green. */
+.vault-row-playonly {
+  background-color: color-mix(in oklch, var(--color-error) 6%, transparent);
+}
+
+/* The inset bar on the first cell carries the row's status without relying on
+   colour - the same signal said twice (style.css:109-110 of the original). */
+tbody tr.vault-row-collected > td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-success);
+}
+tbody tr.vault-row-playonly > td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-error);
+}
+
+/* A save the server refused: the row keeps an outline and its tooltip until
+   it is ticked again. A silent failure in a tick list is the worst kind - you
+   would believe cards are recorded when they are not. */
+.vault-save-error {
+  outline: 1px solid var(--color-error);
+  outline-offset: -1px;
+  background-color: color-mix(in oklch, var(--color-error) 12%, transparent) !important;
+}
+
+/* The hover preview popover: fixed to the viewport so the scrolling table
+   panel cannot clip it (the script positions it; the CSS only says it
+   exists, and that it must never intercept the pointer). */
+#preview {
+  position: fixed;
+  z-index: 100;
+  pointer-events: none;
+  filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.6));
+}
+#preview img {
+  width: 240px;
+  border-radius: 11px;
+  display: block;
+}
+
+/* The no-JavaScript save button. It renders for everyone - the row is
+   ticked, graded and saved in one submit without a script - and is hidden
+   once the tick script is running, where every control saves on its own.
+   The `js` class is set on <html> by the page shell's inline script, before
+   first paint, so the button never flashes into view. */
+html.js .rowsave,
+html.js th.rowsave-head {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   3. The theme
+   -------------------------------------------------------------------------- */
+
+/* The theme, in the order DaisyUI's generator writes it: base, primary,
+   secondary, accent, neutral, the four semantic colours, then shape and depth.
+   Every rule in a view names a colour through its token, never a literal. */
+@plugin "daisyui/theme" {
+  name: "vault";
+  default: true;
+  prefersdark: false;
+  color-scheme: light;
+
+  --color-base-100: oklch(0.99 0.002 95);   /* Surfaces: cards, the sidebar, inputs. */
+  --color-base-200: oklch(0.95 0.004 95);   /* The page background and the nav row fill. */
+  --color-base-300: oklch(0.90 0.006 95);   /* Dividers and the border of a card. Never text. */
+  --color-base-content: oklch(0.25 0.02 260); /* Text. */
+
+  --color-primary: oklch(0.45 0.12 190);    /* The primary action, links, the current nav row. */
+  --color-primary-content: oklch(0.98 0 0); /* Text on a primary fill. */
+
+  --color-secondary: oklch(0.55 0.03 260);  /* Reserved. Never use it in new UI. */
+  --color-secondary-content: oklch(0.98 0 0);
+
+  --color-accent: oklch(0.65 0.15 55);      /* Reserved. Never use it in new UI. */
+  --color-accent-content: oklch(0.25 0.02 55);
+
+  --color-neutral: oklch(0.30 0.02 260);    /* A selected chip, the current item of a menu. */
+  --color-neutral-content: oklch(0.90 0 0);
+
+  --color-info: oklch(0.54 0.105 230);      /* A fact that asks for nothing. */
+  --color-info-content: oklch(0.98 0 0);
+  --color-success: oklch(0.53 0.13 155);    /* A state that works. Never a button. */
+  --color-success-content: oklch(0.98 0 0);
+  --color-warning: oklch(0.70 0.15 75);     /* A state that can need a person. Never a button. */
+  --color-warning-content: oklch(0.25 0.02 75);
+  --color-error: oklch(0.55 0.19 25);       /* A failure, and a destructive action. */
+  --color-error-content: oklch(0.98 0 0);
+
+  --radius-field: 0.375rem;
+  --radius-box: 0.5rem;
+  --border: 1px;
+}

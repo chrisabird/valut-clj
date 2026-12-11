@@ -1,0 +1,23 @@
+{:env  #or [#env "ENV" "dev"]
+ :port #long #or [#env "WEB_PORT" "8080"]
+
+ ;; The dev database and the test database: two SQLite files, matching the
+ ;; original vault project, where the single DB file *is* the sync mechanism.
+ ;; SQLite creates the file but never its parent directory, so `data/` must
+ ;; exist before the first run (`mkdir -p data`).
+ :db  {:jdbc-url #or [#env "DB_URL" "jdbc:sqlite:data/vault.db"]
+       ;; SQLite allows one writer at a time; a small pool is plenty.
+       :pool-size #long #or [#env "DB_POOL_SIZE" "5"]}
+
+ ;; A separate file, never the dev one, so the suite can always be rebuilt.
+ :test-db {:jdbc-url #or [#env "TEST_DB_URL" "jdbc:sqlite:data/vault_test.db"]}
+
+ ;; The build's id, for the static URLs. Nil on a local run, and then no
+ ;; static link carries a version.
+ :build-id #env "BUILD_ID"
+
+ :session
+ ;; The dev default, refused in production: see `vault.session.interface/wrap-web`.
+ {:secret #or [#env "SESSION_SECRET" "dev-cookie-secret-change-in-production"]
+  :max-age #long #or [#env "SESSION_MAX_AGE" "28800"]
+  :secure? #boolean #or [#env "SESSION_SECURE" "false"]}}

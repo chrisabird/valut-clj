@@ -1,0 +1,11 @@
+.git
+.github
+data
+projects/web/data
+**/node_modules
+**/.cpcache
+**/.calva
+**/.nrepl-port
+web/node_modules
+docs
+*.md

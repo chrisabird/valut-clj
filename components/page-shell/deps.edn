@@ -1,0 +1,4 @@
+{:paths ["src" "resources"],
+ :deps
+ {hiccup/hiccup {:mvn/version "2.0.0"}
+  vault/web-ui {:local/root "../web-ui"}}}

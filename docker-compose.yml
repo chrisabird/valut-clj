@@ -1,0 +1,26 @@
+services:
+  vault:
+    build: .
+    image: vault:latest
+    container_name: vault
+    restart: unless-stopped
+
+    ports:
+      # Loopback only by default. Change to "8080:8080" to reach it from other
+      # machines on the LAN.
+      - "127.0.0.1:8080:8080"
+
+    volumes:
+      # The collection lives here, on the host, not in the image. Mount the
+      # directory, not the file: SQLite writes its rollback journal beside the
+      # database, and a single-file bind mount would strand that inside the
+      # container.
+      - ./data:/data
+
+    # Must match the owner of ./data on the host - a bind mount keeps host
+    # ownership, so a mismatch means the container cannot write. `id -u`/`id -g`
+    # on the host gives the right values.
+    user: "1000:1000"
+
+    environment:
+      DB_URL: jdbc:sqlite:/data/vault.db

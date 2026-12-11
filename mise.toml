@@ -1,0 +1,177 @@
+# Vault - the local toolchain and dev tasks.
+#
+# `mise install` fetches the pinned tools (see [tools]); every task below then
+# runs them. `mise run dev` is the whole edit loop in one terminal: the web UI
+# on 8080 with an nREPL on 7001, the CSS rebuilt on save, and `(reset)` called
+# for you. `mise run css:build` builds the CSS once and vendors htmx/Alpine;
+# run it before `dev`.
+#
+# `dev:web` runs the web UI alone in its own terminal, on the same ports, with
+# no watcher.
+
+[tools]
+java     = "temurin-21.0.13.1+2.0.LTS"
+clojure  = "1.12.8.1686"
+node     = "24.23.0"
+clj-kondo = "2026.08.04"
+# Watches the source directories for `mise run dev`, and nothing else. The
+# stack runs without it: `dev` says so and carries on if it is not installed.
+watchexec = "2.7.2"
+
+# ── Dev tasks ────────────────────────────────────────────────
+
+[tasks.dev]
+description = "Run the local stack: web (8080), the CSS watcher, and reset on save"
+run = '''
+set -eu
+
+web_port="${WEB_PORT:-8080}"
+web_nrepl="${WEB_NREPL_PORT:-7001}"
+
+# Migrate the dev database before the JVM starts, so the app never runs
+# behind a schema it has not seen. The database is a file - there is no
+# server to start; this creates data/vault.db on first run.
+(cd projects/web && clojure -M:migrate) ||
+  echo "warning: migration failed - check that data/ is writable" >&2
+
+[ -f bases/web/resources/public/vendor/htmx/htmx.min.js ] ||
+  echo "warning: htmx and Alpine are not vendored - run mise run css:build" >&2
+
+# kill 0 signals the task's whole process group, which is every service below.
+trap 'trap - INT TERM EXIT; kill 0' INT TERM EXIT
+
+(cd projects/web && exec clojure -M:dev -e "(require 'user 'reloaded.repl)(reloaded.repl/init)(reloaded.repl/start)" \
+  -m nrepl.cmdline --port "$web_nrepl" --bind 127.0.0.1) &
+server=$!
+
+(cd web && exec npm run --silent watch:css) &
+
+# `(reset)` over the nREPL port the dev process is serving: stop the system,
+# reload changed namespaces, start it again. The watcher runs only when
+# watchexec is installed; the stack itself does not need it.
+if command -v watchexec >/dev/null; then
+  watchexec --postpone --debounce 300ms --exts clj \
+    -w bases/web/src -w components \
+    -e 'cd projects/web && clojure -M:dev -e "((requiring-resolve (quote user/vault-reset!)) \"${web_nrepl}\")"' &
+fi
+
+# Wait on the server alone: when it exits, the EXIT trap stops the watchers.
+wait "$server"
+'''
+
+[tasks."dev:web"]
+description = "Run the web UI alone (port 8080, nREPL 7001)"
+run = '''
+cd projects/web && WEB_PORT="${WEB_PORT:-8080}" \
+  clojure -M:dev -e "(require 'user 'reloaded.repl)(reloaded.repl/init)(reloaded.repl/start)" \
+  -m nrepl.cmdline --port "${WEB_NREPL_PORT:-7001}" --bind 127.0.0.1
+'''
+
+[tasks.test]
+description = "Run the whole test suite (from each project directory: clojure -M:test)"
+run = '''
+set -e
+cd projects/web && clojure -M:test
+'''
+
+# ── Database ─────────────────────────────────────────────────
+#
+# The database is a single SQLite file (data/vault.db) - the file *is* the
+# sync mechanism, as in the original project. There is no server to start:
+# db:up/db:down are gone with the Postgres decision (MIGRATION_TODO header).
+
+[tasks.migrate]
+description = "Apply every pending migration to the dev database"
+run = "cd projects/web && clojure -M:migrate"
+
+[tasks.import]
+description = "Download Scryfall bulk data and (re)build the card + set tables"
+run = "cd projects/import && clojure -M:import"
+
+[tasks.prices]
+description = "Refresh Cardmarket (EUR) prices only, leaving holdings untouched"
+run = "cd projects/import && clojure -M:import --prices-only"
+
+[tasks.stats]
+description = "Print database size and row counts (ported from db.py:_stats)"
+run = "cd projects/web && clojure -M:stats"
+
+[tasks."db:check-legacy"]
+description = "Report whether an existing vault.db is compatible with this schema (writes nothing). Arg: path to the database"
+usage = '''
+arg "<path>" help="Path to the legacy vault.db"
+'''
+run = "cd projects/web && clojure -M:migrate-vault --check {{path}}"
+
+[tasks."db:migrate-legacy"]
+description = "Copy an existing vault.db into a target database (A7). Args: legacy path, target path (target must exist and be migrated)"
+usage = '''
+arg "<legacy>" help="Path to the legacy vault.db"
+arg "<target>" help="Path to the target database (migrated, e.g. by `mise run migrate`)"
+'''
+run = "cd projects/web && clojure -M:migrate-vault {{legacy}} {{target}}"
+
+[tasks."migration:new"]
+description = "Create a new migration file. Arg: a name in kebab-case, e.g. `create-notes`"
+usage = '''
+arg "<name>" help="Migration name in kebab-case"
+'''
+run = '''
+name="{{name}}"
+ts=$(date -u +%Y%m%d%H%M%S)
+file="components/db/resources/migrations/${ts}-${name}.up.sql"
+mkdir -p components/db/resources/migrations
+touch "$file"
+touch "components/db/resources/migrations/${ts}-${name}.down.sql"
+echo "created $file"
+'''
+
+# ── Docker ───────────────────────────────────────────────────
+
+[tasks."docker-build"]
+description = "Build the container image"
+run = "docker build -t vault:latest ."
+
+[tasks."docker-up"]
+description = "Start the container (http://127.0.0.1:8080), rebuilding if needed"
+run = "docker compose up -d --build"
+
+[tasks."docker-down"]
+description = "Stop and remove the container"
+run = "docker compose down"
+
+[tasks."docker-logs"]
+description = "Follow the container logs"
+run = "docker compose logs -f"
+
+# ── Web assets ───────────────────────────────────────────────
+
+[tasks."css:build"]
+description = "Build web assets: Tailwind CSS, and vendor htmx/Alpine from node_modules"
+# Node is required for the web project. `build:assets` is both halves - the
+# standalone Tailwind binary is deliberately not used, because DaisyUI 5 is a
+# Tailwind 4 plugin resolved from node_modules and htmx/Alpine are vendored
+# from there too (never a CDN).
+run = "cd web && npm run build:assets"
+
+[tasks."css:watch"]
+description = "Watch and rebuild web CSS (run css:build once first to vendor the JS)"
+run = "cd web && npm run watch:css"
+
+# ── Quality ──────────────────────────────────────────────────
+
+[tasks.lint]
+description = "Lint every namespace of every project"
+run = '''
+set -e
+for p in web; do
+  cp=$(cd "projects/$p" && clojure -Spath)
+  clj-kondo --lint "$cp" --parallel
+done
+'''
+
+[tasks.poly]
+description = "Run the polylith CLI. Args pass through, e.g. `mise run poly -- info components`"
+run = '''
+cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" && clojure -M:poly "$@"
+'''

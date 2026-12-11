@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Vault">
+  <rect width="32" height="32" rx="7" fill="#1f5f6b"/>
+  <path d="M9 11h14v12H9z" fill="none" stroke="#f5f3ef" stroke-width="2.2" stroke-linejoin="round"/>
+  <circle cx="16" cy="17" r="2.6" fill="#f5f3ef"/>
+</svg>

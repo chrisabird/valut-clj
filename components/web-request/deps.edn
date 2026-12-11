@@ -1,0 +1,10 @@
+{:paths ["src"],
+ :deps
+ {cheshire/cheshire {:mvn/version "5.13.0"}
+  hiccup/hiccup {:mvn/version "2.0.0"}
+  ring/ring-core {:mvn/version "1.15.5"}
+  slingshot/slingshot {:mvn/version "0.12.2"}
+  vault/errors {:local/root "../errors"}
+  vault/page-shell {:local/root "../page-shell"}
+  vault/session {:local/root "../session"}
+  vault/web-ui {:local/root "../web-ui"}}}

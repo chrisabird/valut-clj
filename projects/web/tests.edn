@@ -1,0 +1,10 @@
+#kaocha/v1
+{:tests [{:id          :unit
+          :type        :kaocha.type/clojure.test
+          :source-paths []
+          ;; Every test directory of the workspace, relative to this file. A
+          ;; brick with no tests contributes nothing and needs no entry.
+          :test-paths  ["../../components/db/test"
+                        "../../components/scryfall/test"
+                        "../../components/vault-web/test"
+                        "../../projects/web/test"]}]}

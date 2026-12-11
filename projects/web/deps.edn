@@ -1,0 +1,58 @@
+;; A service project holds no code of its own: the base and the components
+;; carry every namespace, and this file is the list of bricks the service is
+;; built from, plus the aliases that run it. Hence the empty `:paths`.
+{:paths []
+
+ :deps
+ {org.clojure/clojure {:mvn/version "1.12.7"}
+
+  ;; Every brick this project serves. A brick's own `deps.edn` names what it
+  ;; needs; this list is only what the *project* pulls in.
+  vault/web         {:local/root "../../bases/web"}
+  vault/config      {:local/root "../../components/config"}
+  vault/db          {:local/root "../../components/db"}
+  vault/errors      {:local/root "../../components/errors"}
+  vault/http        {:local/root "../../components/http"}
+  vault/module      {:local/root "../../components/module"}
+  vault/notes-web   {:local/root "../../components/notes-web"}
+  vault/vault-web   {:local/root "../../components/vault-web"}
+  vault/page-shell  {:local/root "../../components/page-shell"}
+  vault/session     {:local/root "../../components/session"}
+  vault/web-request {:local/root "../../components/web-request"}
+  vault/web-ui      {:local/root "../../components/web-ui"}}
+
+ :aliases
+ {:dev
+  {:extra-paths ["dev"]
+   :extra-deps  {nrepl/nrepl                   {:mvn/version "1.7.0"}
+                 reloaded.repl/reloaded.repl   {:mvn/version "0.2.4"}
+                 org.clojure/tools.namespace   {:mvn/version "1.5.1"}
+                 lambdaisland/kaocha           {:mvn/version "1.91.1392"}}}
+
+  ;; `clojure -M:migrate` - what `mise run migrate` runs. No REPL, no server:
+  ;; the migrator applies every pending migration and exits.
+  :migrate
+  {:main-opts ["-m" "vault.db.migrate"]}
+
+  ;; `clojure -M:stats` - what `mise run stats` runs (I1). Prints the
+  ;; database report and exits.
+  :stats
+  {:main-opts ["-m" "vault.db.stats"]}
+
+  ;; `clojure -M:migrate-vault [--check] <legacy> <target>` - the one-off
+  ;; legacy data migration (A7). `--check` reports only; two paths copy.
+  :migrate-vault
+  {:main-opts ["-m" "vault.db.legacy"]}
+
+  ;; The suite runs from here (tests.edn names every brick's test directory).
+  ;; `scryfall` is served by the import CLI, not by this service, but its
+  ;; brick's tests run in this suite, so the brick joins the test classpath.
+  :test
+  {:extra-paths ["test"]
+   :extra-deps  {lambdaisland/kaocha {:mvn/version "1.91.1392"}
+                 vault/scryfall      {:local/root "../../components/scryfall"}}
+   :main-opts   ["-m" "kaocha.runner"]}
+
+  :build
+  {:deps       {io.github.clojure/tools.build {:mvn/version "0.10.14"}}
+   :ns-default build}}}

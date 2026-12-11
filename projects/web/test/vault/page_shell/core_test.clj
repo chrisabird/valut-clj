@@ -1,0 +1,116 @@
+(ns vault.page-shell.core-test
+  "The page shell: what a page's markup says about the build, the session and
+   the module it was rendered by."
+  (:require [clojure.test :refer [deftest is testing]]
+            [vault.module.interface :as module]
+            [vault.page-shell.core :as shell]
+            [vault.page-shell.interface :as page-shell]))
+
+(defn- page
+  "A page rendered with no module installed, so the test asserts on the
+   shell's own markup and nothing a module happened to add. The build id is
+   bound per call, as the router binds it per request."
+  ([opts]
+   (page opts nil))
+  ([opts build-id]
+   (page-shell/with-build-id build-id
+     #(shell/page opts))))
+
+(deftest a-page-is-whole-html
+  (let [html (page {:title "Dashboard"})]
+    (is (re-find #"^<!DOCTYPE html>" html)
+        "the page declares its doctype, so the browser is not in quirks mode")
+    ;; Hiccup writes attributes in alphabetical order, so the pattern must not
+    ;; assume one.
+    (is (re-find #"<html [^>]*lang=\"en\"" html))
+    (is (re-find #"Dashboard - Vault" html)
+        "the title names the page and the product")))
+
+(deftest a-page-without-a-title-is-still-titled
+  (is (re-find #"<title>Vault</title>" (page {}))))
+
+(deftest the-theme-is-set-on-the-html-element
+  (testing "so the vault theme applies before any CSS loads"
+    (is (re-find #"data-theme=\"vault\"" (page {})))))
+
+(deftest a-signed-out-page-has-no-shell
+  (testing "the sign-in page is a centred card, not the app"
+    (let [html (page {:title "Sign in"})]
+      (is (not (re-find #"drawer" html))
+          "no drawer without a user")
+      (is (not (re-find #"sidebar-nav" html))
+          "no nav without a user")
+      (is (re-find #"justify-center" html)
+          "the content is centred instead"))))
+
+(deftest a-signed-in-page-has-the-shell
+  (let [html (page {:title "Dashboard"
+                    :user {:email "demo@vault.test"}})]
+    (is (re-find #"drawer lg:drawer-open" html)
+        "the drawer is the shell")
+    (is (re-find #"sidebar-nav" html))
+    (is (re-find #"demo@vault.test" html)
+        "the navbar names the signed-in user")
+    (is (re-find #"id=\"main\"" html)
+        "the screen sits in the main landmark")))
+
+(deftest the-current-nav-row-is-marked
+  (testing "so a person can see where they are"
+    (let [html (page {:user {:email "demo@vault.test"}
+                      :active-path "/dashboard"})]
+      (is (re-find #"aria-current=\"page\"" html)
+          "the current row says so to a screen reader"))))
+
+(deftest a-page-without-a-build-id-links-assets-plainly
+  (testing "a local run has no build id, and no versioned URL"
+    (let [html (page {:title "x"} nil)]
+      (is (re-find #"href=\"/css/app\.css\"" html))
+      (is (not (re-find #"/static/" html))
+          "no static prefix without a build id"))))
+
+(deftest a-page-with-a-build-id-links-versioned-assets
+  (testing "so a CDN cache stores the URL until the next release"
+    (let [html (page {:title "x"} "abc123")]
+      (is (re-find #"href=\"/static/abc123/css/app\.css\"" html))
+      (is (re-find #"src=\"/static/abc123/vendor/htmx/htmx\.min\.js\"" html)
+          "htmx is served from this build too, never a CDN"))))
+
+(deftest the-build-id-does-not-leak-out-of-its-binding
+  (testing "a page rendered after the binding must not carry the old id"
+    (page-shell/with-build-id "abc123" (fn [] nil))
+    (is (not (re-find #"/static/" (page {:title "x"} nil))))))
+
+(deftest a-toast-opens-in-the-toast-slot
+  (let [html (page {:title "x" :toast "Note saved."})]
+    (is (re-find #"id=\"toast-slot\"" html))
+    (is (re-find #"Note saved\." html)
+        "the message is in the slot the fragment swaps into")))
+
+(deftest a-page-without-a-toast-has-an-empty-slot
+  (let [html (page {:title "x"})]
+    (is (re-find #"id=\"toast-slot\"" html)
+        "the slot is there for a fragment to swap into")
+    (is (not (re-find #"alert success" html))
+        "but holds nothing on a plain page")))
+
+(deftest the-not-found-page-is-a-page
+  (let [html (page-shell/not-found-page {:title "Note"
+                                         :user {:email "demo@vault.test"}
+                                         :back {:crumb "Notes"
+                                                :href "/app/notes"
+                                                :label "Back to notes"}})]
+    (is (re-find #"Note" html))
+    (is (re-find #"drawer" html)
+        "a signed-in visitor keeps the shell, so they can carry on")
+    (is (re-find #"/app/notes" html)
+        "and the way back")))
+
+(deftest the-not-found-page-has-a-title-even-when-given-none
+  (is (re-find #"cannot find" (page-shell/not-found-page {}))))
+
+(deftest the-shell-requires-the-module-but-no-module
+  (testing "the nav rows come from what is installed, not from a require"
+    (is (fn? module/nav-entries)
+        "the shell reads the installed modules through this one door")
+    (is (string? (page {:user {:email "a@b.test"}}))
+        "and renders whatever they say")))

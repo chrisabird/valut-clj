@@ -1,0 +1,114 @@
+# Publish container image.
+#
+# Only paths that end up inside the image trigger a build. This matters here:
+# data/vault.db is committed on every collection update, and without this
+# filter each of those pushes would kick off a multi-architecture build that
+# produces a byte-identical image - the database is excluded from the build
+# context (.dockerignore).
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'bases/**'
+      - 'components/**'
+      - 'projects/**'
+      - 'development/**'
+      - 'deps.edn'
+      - 'workspace.edn'
+      - 'Dockerfile'
+      - 'docker-entrypoint.sh'
+      - '.dockerignore'
+      - '.github/workflows/docker.yml'
+  pull_request:
+    paths:
+      - 'bases/**'
+      - 'components/**'
+      - 'projects/**'
+      - 'development/**'
+      - 'deps.edn'
+      - 'workspace.edn'
+      - 'Dockerfile'
+      - 'docker-entrypoint.sh'
+      - '.dockerignore'
+  workflow_dispatch:        # build on demand when nothing relevant changed
+
+env:
+  REGISTRY: ghcr.io
+  # ghcr image name: the repository name under the org/account, kept stable -
+  # changing it orphans the published packages. (Decided: same convention as
+  # the original's docker-compose.ghcr.yml, ${{ github.repository }}.)
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write       # required to push to GHCR
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Emulation for the arm64 build, so the image also runs on a Raspberry Pi
+      # or similar. The only compilation is Clojure dependency resolution; it
+      # stays quick under emulation.
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Skipped for pull requests: a fork's token cannot write packages, and an
+      # unmerged branch has no business publishing an image.
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Derive tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch
+            type=ref,event=pr
+            type=sha,format=short
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          labels: |
+            org.opencontainers.image.title=Vault
+            org.opencontainers.image.description=Magic: The Gathering collection manager
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          # Keeps the published manifest to just the two platforms. With
+          # attestations on, the package listing also shows "unknown/unknown"
+          # entries, which older tooling can trip over.
+          provenance: false
+          sbom: false
+
+      - name: Summary
+        if: github.event_name != 'pull_request'
+        run: |
+          {
+            echo "### Published"
+            echo
+            echo '```'
+            echo "${{ steps.meta.outputs.tags }}"
+            echo '```'
+            echo "Platforms: linux/amd64, linux/arm64"
+          } >> "$GITHUB_STEP_SUMMARY"
