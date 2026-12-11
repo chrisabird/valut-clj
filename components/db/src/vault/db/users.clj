@@ -5,9 +5,9 @@
 
    `create-user!` takes a password-hash and stores it as given - it never
    sees or produces a plaintext password's hash itself. The PBKDF2 helpers
-   that mint such a string (and verify one) come with the sign-up task, and
-   the caller - the sign-in and sign-up handlers, through `authenticate` -
-   is where the two meet.
+   that mint such a string (and verify one) live in `vault.db.password`,
+   and the caller - the sign-in and sign-up handlers, through `authenticate`
+   - is where the two meet.
 
    Every user this namespace hands out is a map with :id, :email and :name
    and nothing else: a session user rides in a signed cookie that a client
