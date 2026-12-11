@@ -30,8 +30,15 @@
    (module/install! manifest)
    (component/system-map
     :config      config
+    ;; The migrator runs before the HTTP server binds: it opens its own
+    ;; connection, creates the parent directory when it is missing, and
+    ;; applies every pending migration, so a first-run container serves a
+    ;; migrated database with no separate `clojure -M:migrate` step.
+    :migrator    (component/using (db/new-migrator)
+                                  {:config :config})
     :db          (component/using (db/new-database)
                                   {:config :config})
     :http-server (component/using (http/new-http-server router/handler)
-                                  {:config :config
-                                   :db     :db}))))
+                                  {:config   :config
+                                   :db       :db
+                                   :migrator :migrator}))))

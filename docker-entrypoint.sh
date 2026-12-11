@@ -15,14 +15,10 @@ if [ ! -d "$DIR" ]; then
     exit 1
 fi
 
-if [ ! -f "$FILE" ]; then
-    echo "vault: no database at $FILE." >&2
-    echo "       The database is not part of the image; it comes from the mounted" >&2
-    echo "       volume. Migrate your existing vault.db with:" >&2
-    echo "         clojure -M:migrate-vault /old/vault.db $FILE" >&2
-    echo "       or build one with 'mise run import'." >&2
-    exit 1
-fi
+# A missing database is no longer fatal: the :migrator component creates the
+# file and applies the schema at start, so a first-run container comes up on
+# an empty volume with no separate migrate step. An existing database is
+# migrated in place, and `clojure -M:migrate` still works for offline use.
 
 # The directory must be writable, not just the file: SQLite writes its
 # rollback journal beside the database. An actual write probe, not mode bits:
