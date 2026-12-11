@@ -19,9 +19,18 @@
   "The Migratus config for `conn`. `:managed-connection? true` lets Migratus
    borrow the connection without closing one it does not own."
   [conn]
-  {:store         :database
-   :migration-dir migration-dir
-   :db            {:connection conn :managed-connection? true}})
+  ;; `:command-separator ";"` makes Migratus split each file on `;` and
+  ;; drop blank chunks, instead of its `--;;` convention. The convention is
+  ;; fragile here: Migratus 1.6.7 strips `--` comments but keeps the
+  ;; newlines they sat on, and a chunk of nothing but newlines is not
+  ;; `empty?` to it - sqlite-jdbc 3.54 then finalizes the batch statement
+  ;; mid-run and every migration after that file fails. Splitting on `;`
+  ;; makes the comment chunk blank and dropped, and a `--;;` line inside a
+  ;; file splits harmlessly at its `;`.
+  {:store             :database
+   :migration-dir     migration-dir
+   :command-separator ";"
+   :db                {:connection conn :managed-connection? true}})
 
 (defn migrate!
   "Applies every pending migration to `conn`. Idempotent: a database with
