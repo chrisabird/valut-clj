@@ -19,6 +19,7 @@
                  vault/page-shell          {:local/root "components/page-shell"}
                  vault/scryfall            {:local/root "components/scryfall"}
                  vault/session             {:local/root "components/session"}
+                 vault/vault-web           {:local/root "components/vault-web"}
                  vault/web-request         {:local/root "components/web-request"}
                  vault/web-ui              {:local/root "components/web-ui"}}}
 
@@ -37,6 +38,7 @@
                  "components/page-shell/test"
                  "components/scryfall/test"
                  "components/session/test"
+                 "components/vault-web/test"
                  "components/web-request/test"
                  "components/web-ui/test"
                  "projects/web/test"]

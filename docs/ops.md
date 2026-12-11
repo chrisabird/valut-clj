@@ -59,9 +59,12 @@ Run from `projects/web`:
 | `clojure -M:migrate-vault --check <db>`    | Report legacy compatibility, write nothing    | `mise run db:check-legacy` |
 | `clojure -M:migrate-vault <old> <new>`     | Copy a legacy vault.db into a migrated target | `mise run db:migrate-legacy` |
 | `clojure -M -m vault.web.main`             | Run the web service                           | `mise run dev`     |
+| `clojure -M:import`                        | Full Scryfall import                          | `mise run import`  |
+| `clojure -M:import --prices-only`          | Refresh prices only                           | `mise run prices`  |
 
-Import lives in its own project (`projects/import`): `clojure -M:import`
-(full), `clojure -M:import --prices-only`, `--skip-sets`.
+The import CLI (`vault.vault-web.cli`, flags `--prices-only` and
+`--skip-sets`) lives in the vault-web brick and runs from this same project;
+there is no separate import project.
 
 ## Legacy data migration (A7)
 
