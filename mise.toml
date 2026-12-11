@@ -86,11 +86,11 @@ run = "cd projects/web && clojure -M:migrate"
 
 [tasks.import]
 description = "Download Scryfall bulk data and (re)build the card + set tables"
-run = "cd projects/import && clojure -M:import"
+run = "cd projects/web && clojure -M:import"
 
 [tasks.prices]
 description = "Refresh Cardmarket (EUR) prices only, leaving holdings untouched"
-run = "cd projects/import && clojure -M:import --prices-only"
+run = "cd projects/web && clojure -M:import --prices-only"
 
 [tasks.stats]
 description = "Print database size and row counts (ported from db.py:_stats)"
