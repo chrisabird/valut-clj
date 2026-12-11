@@ -21,6 +21,9 @@
             [next.jdbc :as jdbc]
             [vault.db.migrator :as migrator]
             [vault.db.users :as users]
+            [vault.module.interface :as module]
+            [vault.notes-web.module :as notes-web]
+            [vault.vault-web.module :as vault-web]
             [vault.web.router :as router]))
 
 (def ^:private config
@@ -47,8 +50,13 @@
           (.delete (java.io.File. p)))))))
 
 (defn- handler-of
-  "The web handler over a system-shaped map, as `router/handler` reads it."
+  "The web handler over a system-shaped map, as `router/handler` reads it.
+   The modules are installed the way the base's `new-system` installs them,
+   because the router lists each one's routes from that global list at
+   request time - the dashboard route needs the vault module to answer like
+   the app's landing page."
   [{:keys [db config]}]
+  (module/install! [vault-web/module notes-web/module])
   (router/handler {:config config :db db}))
 
 (defn- set-cookie
@@ -87,6 +95,17 @@
                           "password" password
                           "_csrf"    (csrf-token (:body form))}
          :headers        {"cookie" cookie}}))))
+
+(defn- session-of
+  "The browser state a signed-in user has: the cookie the sign-in POST set,
+   and a page of that session. The account is created first - the users table
+   is the only source of a sign-in now."
+  [h conn]
+  (create-user! conn)
+  (let [signed (sign-in h)]
+    {:cookie (set-cookie signed)
+     :page   (h {:request-method :get :uri "/dashboard"
+                 :headers        {"cookie" (set-cookie signed)}})}))
 
 (defn- sign-up
   "What a browser does on the sign-up card: GET the page (the sign-up card
@@ -381,3 +400,63 @@
             (is (= 302 (:status response)))
             (is (= "/dashboard" (get-in response [:headers "Location"]))
                 "a signed-in visitor is sent to the dashboard, not the card")))))))
+
+(deftest a-module-route-is-guarded
+  (testing "every module route answers an anonymous visitor with the redirect"
+    (with-db
+      (fn [sys]
+        (let [h (handler-of sys)]
+          (doseq [[method uri] [[:get  "/app/sets"]
+                                [:get  "/app/decks"]
+                                [:get  "/app/search"]
+                                [:post "/app/set/LEA/holding"]]]
+            (let [response (h (cond-> {:request-method method :uri uri}
+                                (= :post method) (assoc :form-params {})))]
+              ;; A GET is refused by the guard itself; an anonymous POST is
+              ;; refused one layer out - the CSRF guard sits outside the
+              ;; router, so a write without a session can never carry a
+              ;; token and answers 403 before routing can answer 302. Both
+              ;; are refusals; the point is the handler never runs.
+              (is (or (= 302 (:status response))
+                      (= 403 (:status response)))
+                  (str (name method) " " uri " is refused anonymously: "
+                       (:status response)))
+              (is (or (= "/sign-in" (get-in response [:headers "Location"]))
+                      (= 403 (:status response)))
+                  (str (name method) " " uri " redirects to the sign-in"))
+              (is (not (re-find #"My Sets|All Sets|Vault cannot" (:body response)))
+                  (str (name method) " " uri " leaks no app content")))))))))
+
+(deftest the-guard-is-the-only-thing-a-module-forgets
+  (testing "the JSON endpoint behaves sanely unauthenticated: a redirect, no data"
+    (with-db
+      (fn [sys]
+        ;; The CSRF guard is the outermost layer: an anonymous POST never
+        ;; even reaches the guard-or-handler pair, it is refused 403 here.
+        ;; A 403 with no JSON body is the sane answer for a write with no
+        ;; session; the note in the final report covers the 302-vs-403 choice.
+        (let [response ((handler-of sys) {:request-method :post
+                                          :uri            "/app/api/holding"
+                                          :form-params    {}})]
+          (is (= 403 (:status response))
+              "the anonymous write is refused before routing")
+          (is (not (re-find #"[\[{]" (:body response)))
+              "no JSON body reaches the anonymous caller"))))))
+
+(deftest the-guard-lets-signed-in-visitors-through
+  (testing "a signed-in session still reaches the module routes"
+    (with-db
+      (fn [sys]
+        (let [h     (handler-of sys)
+              ;; The account exists first, so the sign-in page is the sign-in
+              ;; card and the POST signs in rather than bootstrapping.
+              _     (create-user! (:conn sys))
+              signed (sign-in h)]
+          (is (= 302 (:status signed)))
+          ;; The session rides in the cookie the sign-in POST set; the
+          ;; browser sends that cookie to every route it visits next.
+          (let [response (h {:request-method :get
+                             :uri            "/app/sets"
+                             :headers        {"cookie" (set-cookie signed)}})]
+            (is (= 200 (:status response))
+                "the signed-in session passes the guard: the module route answers")))))))

@@ -87,7 +87,7 @@
   "The web route table: the shared routes, then the routes of each installed
    module. `db` is the datasource each handler closes over."
   [db modules]
-  (let [module-routes (mapcat #((:routes %) db) modules)]
+  (let [module-routes (vec (mapcat #((:routes %) db) modules))]
     (into
      [["/"
        {:get dashboard/root-handler}]
@@ -106,11 +106,18 @@
       ["/sign-out"
        {:post (access/sign-out-handler db)}]
 
-      ["/dashboard"
-       {:middleware [web-request/require-session]}
-       ["" {:get (dashboard-handler-for db modules)}]]]
-
-     module-routes)))
+      ;; Everything past the door: the dashboard and every installed module's
+      ;; routes share one parent, so a module cannot install an unguarded
+      ;; route by forgetting its own middleware. The parent's own empty path
+      ;; rewrites children's :uri from the match root, so each carries a
+      ;; path-prefix to keep its absolute route. The module routes are the
+      ;; parent's children, spread by into - a vector here would be one
+      ;; child of its own.
+      [(into [""
+              {:middleware [web-request/require-session]
+               :path-parameters {:path-prefix "/"}}
+             ["/dashboard" {:get (dashboard-handler-for db modules)}]]
+             module-routes)]])))
 
 (defn handler
   "The web service's ring handler, for a running `system`."
