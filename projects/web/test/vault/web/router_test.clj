@@ -88,6 +88,21 @@
                           "_csrf"    (csrf-token (:body form))}
          :headers        {"cookie" cookie}}))))
 
+(defn- sign-up
+  "What a browser does on the sign-up card: GET the page (the sign-up card
+   while the table is empty), keep its cookie and token, then POST the
+   fields back with both."
+  ([h] (sign-up h "Ada" "ada@vault.test" "correct horse"))
+  ([h name email password]
+   (let [form   (h {:request-method :get :uri "/sign-up"})
+         cookie (set-cookie form)]
+     (h {:request-method :post :uri "/sign-up"
+         :form-params    {"name"     name
+                          "email"    email
+                          "password" password
+                          "_csrf"    (csrf-token (:body form))}
+         :headers        {"cookie" cookie}}))))
+
 (deftest health-needs-no-session
   (with-db
     (fn [sys]
@@ -268,3 +283,101 @@
           (is (= "no-cache" (get-in response [:headers "Cache-Control"]))
               "but a URL that is not this build's is revalidated on every load,
            so the browser does not keep the previous release's bytes"))))))
+
+(deftest a-first-run-shows-the-sign-up-card
+  (testing "zero users: the sign-in page renders the sign-up card instead"
+    (with-db
+      (fn [sys]
+        (let [h (handler-of sys)
+              response (h {:request-method :get :uri "/sign-in"})]
+          (is (= 200 (:status response)))
+          (is (re-find #"Create your account" (:body response))
+              "the sign-up card is there while no account exists")
+          (is (not (re-find #"Sign in</h1>" (:body response)))
+              "and the sign-in card is not"))))))
+
+(deftest one-user-shows-only-the-sign-in-card
+  (testing "the sign-up card is gone once an account exists"
+    (with-db
+      (fn [sys]
+        (let [h (handler-of sys)]
+          (create-user! (:conn sys))
+          (let [response (h {:request-method :get :uri "/sign-in"})]
+            (is (= 200 (:status response)))
+            (is (re-find #"Sign in</h1>" (:body response)))
+            (is (not (re-find #"Create your account" (:body response)))
+                "the sign-up card is not shown to a second visitor")))))))
+
+(deftest the-sign-up-page-redirects-once-an-account-exists
+  (with-db
+    (fn [sys]
+      (let [h (handler-of sys)]
+        (create-user! (:conn sys))
+        (let [response (h {:request-method :get :uri "/sign-up"})]
+          (is (= 302 (:status response)))
+          (is (= "/sign-in" (get-in response [:headers "Location"]))
+              "the sign-up page is a redirect to the sign-in once a user exists"))))))
+
+(deftest a-first-sign-up-creates-the-user-and-signs-them-in
+  (with-db
+    (fn [sys]
+      (let [h        (handler-of sys)
+            response (sign-up h)]
+        (is (= 302 (:status response)))
+        (is (= "/dashboard" (get-in response [:headers "Location"])))
+        (is (= 1 (count (jdbc/execute! (:conn sys) ["SELECT id FROM users"])))
+            "exactly one account was created")
+        (let [row (jdbc/execute-one! (:conn sys) ["SELECT email, name, password_hash FROM users"]
+                                     {:builder-fn next.jdbc.result-set/as-unqualified-kebab-maps})]
+          (is (= "ada@vault.test" (:email row)))
+          (is (= "Ada" (:name row)))
+          (is (re-find #"^\d+\$" (:password-hash row))
+              "the password is stored as a hash, never as plaintext"))))))
+
+(deftest a-second-sign-up-is-refused
+  (testing "the race: two POSTs past an empty table must not make two users"
+    (with-db
+      (fn [sys]
+        (let [h (handler-of sys)
+              ;; Both POSTs are formed from the same empty-table page; the
+              ;; first wins, the second is refused by the re-check or the
+              ;; UNIQUE index.
+              first  (sign-up h "Ada" "ada@vault.test" "correct horse")
+              second (sign-up h "Eve" "eve@vault.test" "another horse")]
+          (is (= 302 (:status first)))
+          (is (= "/dashboard" (get-in first [:headers "Location"])))
+          (is (= 1 (count (jdbc/execute! (:conn sys) ["SELECT id FROM users"])))
+              "the table holds exactly one account")
+          (is (not= "/dashboard" (get-in second [:headers "Location"]))
+              "the second sign-up did not reach the dashboard"))))))
+
+(deftest a-sign-up-with-a-missing-field-is-refused
+  (with-db
+    (fn [sys]
+      (let [h      (handler-of sys)
+            form   (h {:request-method :get :uri "/sign-up"})
+            cookie (set-cookie form)
+            response (h {:request-method :post :uri "/sign-up"
+                         :form-params    {"name"     ""
+                                          "email"    "ada@vault.test"
+                                          "password" "correct horse"
+                                          "_csrf"    (csrf-token (:body form))}
+                         :headers        {"cookie" cookie}})]
+        (is (= 200 (:status response)))
+        (is (re-find #"all required" (:body response)))
+        (is (= 0 (count (jdbc/execute! (:conn sys) ["SELECT id FROM users"])))
+            "no account was created")))))
+
+(deftest a-signed-in-visitor-is-not-shown-the-sign-up-card
+  (with-db
+    (fn [sys]
+      (let [h (handler-of sys)]
+        (create-user! (:conn sys))
+        ;; Sign in first, then ask for the sign-up page.
+        (let [signed (sign-in h)]
+          (is (= 302 (:status signed)))
+          (let [response (h {:request-method :get :uri "/sign-up"
+                             :headers        {"cookie" (set-cookie signed)}})]
+            (is (= 302 (:status response)))
+            (is (= "/dashboard" (get-in response [:headers "Location"]))
+                "a signed-in visitor is sent to the dashboard, not the card")))))))

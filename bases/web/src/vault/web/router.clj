@@ -99,6 +99,10 @@
        {:get  (access/sign-in-page-handler db)
         :post (access/sign-in-handler db)}]
 
+      ["/sign-up"
+       {:get  (access/sign-up-page-handler db)
+        :post (access/sign-up-handler db)}]
+
       ["/sign-out"
        {:post (access/sign-out-handler db)}]
 
