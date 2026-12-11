@@ -34,10 +34,11 @@
 (def add-deck-card-handler decks/add-card-handler)
 (def edit-deck-card-handler decks/edit-card-handler)
 
-;; The sell screen and the update screen.
+;; The sell screen, the update screen, and the stats screen.
 (def sell-handler misc/sell-handler)
 (def update-handler misc/update-handler)
 (def start-update-handler misc/start-update-handler)
+(def stats-handler misc/stats-handler)
 
 ;; The background job's state, for a base that shows progress elsewhere.
 (def updater-status updater/status)

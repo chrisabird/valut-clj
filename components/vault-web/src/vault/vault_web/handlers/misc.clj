@@ -1,17 +1,19 @@
 (ns vault.vault-web.handlers.misc
-  "The two screens left: the sell listing and the update screen.
+  "The three screens left: the sell listing, the update screen, and stats.
 
    The sell screen is its own question rather than another filter on the set
    pages - what in the play pile has quietly become worth more than the game
    it was kept for - and reads every filter through the vocabulary, dropping
    what it does not recognise. The update screen reads the job's in-memory
    state and the database's freshness timestamps."
-  (:require [ring.util.response :as resp]
+  (:require [next.jdbc :as jdbc]
+            [ring.util.response :as resp]
             [vault.db.interface :as db]
             [vault.db.queries :as q]
             [vault.vault-web.updater :as updater]
             [vault.vault-web.vocabulary :as vocab]
             [vault.vault-web.views.sell :as sell-views]
+            [vault.vault-web.views.stats :as stats-views]
             [vault.vault-web.views.update :as update-views]
             [vault.web-request.interface :as web-request]))
 
@@ -64,6 +66,43 @@
                "prices_updated_at"    (db/get-meta db "prices_updated_at")
                "bulk_data_updated_at" (db/get-meta db "bulk_data_updated_at")}
        :toast (web-request/saved-toast request)}))))
+
+(defn- stats-report
+  "The same report map `vault.db.stats/print-stats` returns, read off the
+   datasource in hand rather than the configured URL - the screen measures
+   the database the app serves, whichever file that is. The path and the
+   file size are the one part the SQL cannot answer, so they come from the
+   datasource's own JDBC spec when it carries one, with the file path as
+   the fallback. A datasource with no findable file - a memory database, a
+   pool without the spec - still answers every count, just without the
+   path and size rows."
+  [db]
+  (let [one    (fn [sql] (:n (jdbc/execute-one! db [sql])))
+        path   (some-> (get-in (meta db) [:jdbcspec :subname]) str)
+        file   (when path (java.io.File. path))
+        exists (when (and file (.exists file)) file)]
+    {:path         (:path (when exists (.getAbsolutePath exists)))
+     :size-bytes   (when exists (.length ^java.io.File exists))
+     :cards        (one "SELECT COUNT(*) AS n FROM cards")
+     :priced       (one "SELECT COUNT(*) AS n FROM cards WHERE price_eur IS NOT NULL")
+     :sets         (one "SELECT COUNT(*) AS n FROM sets")
+     :holding-rows (one "SELECT COUNT(*) AS n FROM holdings")
+     :owned        (one "SELECT COALESCE(SUM(collection + collection_foil + playable + playable_foil), 0) AS n FROM holdings")
+     :stamps       {"cards_imported_at"    (db/get-meta db "cards_imported_at")
+                    "prices_updated_at"    (db/get-meta db "prices_updated_at")
+                    "bulk_data_updated_at" (db/get-meta db "bulk_data_updated_at")}}))
+
+(defn stats-handler
+  "The stats screen: the database report as a table, and the empty state when
+   the database is not there yet."
+  [db]
+  (fn [request]
+    (let [report (stats-report db)]
+      (web-request/html
+       (stats-views/stats-page
+        {:user   (user-of request)
+         :report report
+         :stamps (:stamps report)})))))
 
 (defn start-update-handler
   "Start an update from the posted kind. A refusal - an unknown kind, or one

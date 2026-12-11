@@ -23,7 +23,8 @@
             {:label "Search"        :href "/app/search"}
             {:label "Decks"         :href "/app/decks"}
             {:label "Worth Selling" :href "/app/sell"}
-            {:label "Update"        :href "/app/update"}]
+            {:label "Update"        :href "/app/update"}
+            {:label "Stats"         :href "/app/stats"}]
    :routes (fn [db]
              [["/app/sets"
                {:get (screens/sets-handler db)}]
@@ -58,6 +59,10 @@
               ["/app/update"
                {:get  (misc/update-handler db)
                 :post (misc/start-update-handler db)}]
+
+              ;; The stats screen: the database report, read-only.
+              ["/app/stats"
+               {:get (misc/stats-handler db)}]
 
               ;; The two deck screens: the list and its create, one deck and
               ;; its mutations.

@@ -22,6 +22,7 @@
             [vault.db.password :as pw]
             [vault.db.queries :as q]
             [vault.db.users :as users]
+            [vault.db.vault :as db-vault]
             [vault.module.interface :as module]
             [vault.notes-web.interface :as notes-web]
             [vault.vault-web.interface :as vault-web]
@@ -535,6 +536,43 @@
                                    {"section" "main" "action" "remove"})]
           (is (= 302 (:status r)))
           (is (= 0 (main)) "remove empties the section"))))))
+
+(deftest stats-screen-reports-the-database
+  (with-db
+    (fn [{:keys [db conn]}]
+      (add-set! conn)
+      (add-card! conn {:price 10.0})
+      (q/set-holding! db "c1" {:collection 2 :playable 1})
+      (db-vault/set-meta! db "cards_imported_at" "2026-12-01T00:00:00Z")
+      (let [h (handler-of {:db db :config config})
+            s (session-of h conn)
+            r (h {:request-method :get :uri "/app/stats"
+                  :headers        {"cookie" (:cookie s)}})
+            body (:body r)]
+        (is (= 200 (:status r)))
+        (is (re-find #"<!DOCTYPE html>" body) "the stats screen is a page")
+        (is (re-find #">Cards<" body) "the card count row is there")
+        (is (re-find #"1 with a price \(100\.0%\)" body)
+            "the priced share reads the one card")
+        (is (re-find #">Sets<" body) "the set count row is there")
+        (is (re-find #"1 rows, 3 physical cards" body)
+            "the holdings row counts the three physical cards")
+        (is (re-find #"2026-12-01T00:00:00Z" body)
+            "the import timestamp is shown")))))
+
+(deftest stats-screen-with-nothing-imported-is-an-empty-state
+  (with-db
+    (fn [{:keys [db conn]}]
+      ;; Migrated but never imported: an empty state, not a table of zeros.
+      (let [h (handler-of {:db db :config config})
+            s (session-of h conn)
+            r (h {:request-method :get :uri "/app/stats"
+                  :headers        {"cookie" (:cookie s)}})]
+        (is (= 200 (:status r)))
+        (is (re-find #"Nothing imported yet" (:body r))
+            "the empty state names what is missing")
+        (is (not (re-find #">Cards<" (:body r)))
+            "no table of zeros is drawn")))))
 
 (deftest update-page-rejects-an-unknown-kind
   (with-db
