@@ -73,26 +73,26 @@
       (nav-row (assoc row :active? (active? (:href row) active-path))))]])
 
 (defn- navbar
-  "The top bar: the brand, a search box that submits to the search screen,
-   a menu with the update screen's link, and the signed-in user's email.
-   The search box is the way into the search screen from any page; it is a
-   plain GET form, so it works with no JavaScript. The menu is a plain
-   `<details>` dropdown - DaisyUI's dropdown, but `details`/`summary` keeps
-   it openable without Alpine."
+  "The top bar, in DaisyUI's navbar shape: `navbar-start` carries the brand,
+   `navbar-center` the search box that submits to the search screen, and
+   `navbar-end` the account menu and the signed-in user's email. The search
+   box is the way into the search screen from any page; it is a plain GET
+   form, so it works with no JavaScript. The menu is DaisyUI's dropdown -
+   a `<details>`/`<summary>` pair, so it opens with no JavaScript either."
   [user]
   [:div {:class "navbar bg-base-100 shadow-sm px-6 gap-3"}
-   [:div {:class "flex-1 gap-2"}
+   [:div {:class "navbar-start"}
     (brand-mark)]
-   [:div {:class "flex-none w-full max-w-xs"}
-    [:form {:method "get" :action "/app/search" :role "search"}
+   [:div {:class "navbar-center w-full max-w-xs"}
+    [:form {:method "get" :action "/app/search" :role "search" :class "w-full"}
      [:input {:type "search" :name "q" :placeholder "Search cards…"
               :class "input input-sm input-bordered w-full"}]]]
-   [:div {:class "flex-none dropdown dropdown-end"}
-    [:summary {:class "btn btn-ghost btn-sm"} "Menu"]
-    [:ul {:tabindex "0"
-          :class "dropdown-content menu menu-sm bg-base-100 shadow w-56 rounded-box"}
-     [:li [:a {:href "/app/update"} "Update from Scryfall"]]]]
-   [:div {:class "flex-none"}
+   [:div {:class "navbar-end gap-3"}
+    [:div {:class "dropdown dropdown-end"}
+     [:summary {:class "btn btn-ghost btn-sm" :aria-label "Menu"} "Menu"]
+     [:ul {:tabindex "0"
+           :class "dropdown-content menu menu-sm bg-base-100 shadow w-56 rounded-box"}
+      [:li [:a {:href "/app/update"} "Update from Scryfall"]]]]
     [:span {:class "text-sm text-base-content/70"} (:email user)]]])
 
 (defn- toast-slot
