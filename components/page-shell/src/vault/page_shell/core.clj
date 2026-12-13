@@ -73,11 +73,25 @@
       (nav-row (assoc row :active? (active? (:href row) active-path))))]])
 
 (defn- navbar
-  "The top bar: the brand and the signed-in user's email."
+  "The top bar: the brand, a search box that submits to the search screen,
+   a menu with the update screen's link, and the signed-in user's email.
+   The search box is the way into the search screen from any page; it is a
+   plain GET form, so it works with no JavaScript. The menu is a plain
+   `<details>` dropdown - DaisyUI's dropdown, but `details`/`summary` keeps
+   it openable without Alpine."
   [user]
-  [:div {:class "navbar bg-base-100 shadow-sm px-6"}
+  [:div {:class "navbar bg-base-100 shadow-sm px-6 gap-3"}
    [:div {:class "flex-1 gap-2"}
     (brand-mark)]
+   [:div {:class "flex-none w-full max-w-xs"}
+    [:form {:method "get" :action "/app/search" :role "search"}
+     [:input {:type "search" :name "q" :placeholder "Search cards…"
+              :class "input input-sm input-bordered w-full"}]]]
+   [:div {:class "flex-none dropdown dropdown-end"}
+    [:summary {:class "btn btn-ghost btn-sm"} "Menu"]
+    [:ul {:tabindex "0"
+          :class "dropdown-content menu menu-sm bg-base-100 shadow w-56 rounded-box"}
+     [:li [:a {:href "/app/update"} "Update from Scryfall"]]]]
    [:div {:class "flex-none"}
     [:span {:class "text-sm text-base-content/70"} (:email user)]]])
 

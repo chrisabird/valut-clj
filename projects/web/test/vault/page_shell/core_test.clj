@@ -54,6 +54,22 @@
     (is (re-find #"id=\"main\"" html)
         "the screen sits in the main landmark")))
 
+(deftest the-navbar-carries-a-search-box
+  (testing "the top bar's search box is a way into /app/search from anywhere"
+    (let [html (page {:title "Dashboard"
+                      :user {:email "demo@vault.test"}})]
+      (is (re-find #"action=\"/app/search\"" html)
+          "the box submits to the search screen")
+      (is (re-find #"name=\"q\"" html)
+          "and carries the term under the name the search route reads"))))
+
+(deftest the-navbar-carries-the-update-menu
+  (testing "the top bar's menu leads to the Scryfall update screen"
+    (let [html (page {:title "Dashboard"
+                      :user {:email "demo@vault.test"}})]
+      (is (re-find #"href=\"/app/update\"" html)
+          "the menu links to the update screen"))))
+
 (deftest the-current-nav-row-is-marked
   (testing "so a person can see where they are"
     (let [html (page {:user {:email "demo@vault.test"}
