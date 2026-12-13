@@ -84,11 +84,11 @@
                [:input {:type "number" :name field :min "0"
                         :class "input input-sm w-24"
                         :value (or (get card (keyword field)) 0)}]]))]]]]
-       [:div {:class "form-control mt-4"}
-        [:label {:class "label"} [:span {:class "label-text"} "Notes"]]
+       [:div {:class "mt-4"}
+        [:label {:class "label"} "Notes"]
         [:input {:type "text" :name "notes" :value (or notes "")
                  :placeholder "condition, language, which deck…"
-                 :class "input input-sm input-bordered max-w-md"}]]
+                 :class "input input-sm max-w-md"}]]
        [:div {:class "mt-4"}
         [:button {:type "submit" :class "btn btn-primary"} "Save"]]]]
 

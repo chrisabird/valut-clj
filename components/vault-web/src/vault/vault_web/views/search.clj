@@ -16,7 +16,7 @@
     [:form {:method "get" :action "/app/search" :class "flex items-center gap-3"}
      [:input {:type "search" :name "q" :value (or term "")
               :placeholder "Card name…" :autofocus true
-              :class "input input-sm input-bordered w-64"}]
+              :class "input input-sm w-64"}]
      [:button {:type "submit" :class "btn btn-sm btn-primary"} "Search"]
      (when (seq term)
        [:span {:class "text-sm text-base-content/60"}

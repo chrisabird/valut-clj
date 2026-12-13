@@ -37,12 +37,12 @@
     [:form {:method "get" :action "/app/sets" :class "flex items-center gap-3"}
      [:input {:type "search" :name "q" :value (or search "")
               :placeholder "Filter by set name or code…"
-              :class "input input-sm input-bordered w-64"}]
+              :class "input input-sm w-64"}]
      [:label {:class "label cursor-pointer gap-2"}
       [:input {:type "checkbox" :name "owned" :value "1"
                :class "checkbox checkbox-sm"
                :checked (boolean owned-only)}]
-      [:span {:class "label-text text-sm"} "Only sets I own cards from"]]
+      [:span {:class "text-sm"} "Only sets I own cards from"]]
      [:button {:type "submit" :class "btn btn-sm btn-primary"} "Filter"]]
     (if (seq sets)
       [:div {:class "overflow-x-auto rounded-box border border-base-300"}

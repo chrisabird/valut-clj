@@ -86,7 +86,7 @@
    [:div {:class "navbar-center w-full max-w-xs"}
     [:form {:method "get" :action "/app/search" :role "search" :class "w-full"}
      [:input {:type "search" :name "q" :placeholder "Search cards…"
-              :class "input input-sm input-bordered w-full"}]]]
+              :class "input input-sm w-full"}]]]
    [:div {:class "navbar-end gap-3"}
     [:div {:class "dropdown dropdown-end"}
      [:summary {:class "btn btn-ghost btn-sm" :aria-label "Menu"} "Menu"]

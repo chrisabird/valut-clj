@@ -62,7 +62,7 @@
                     :value (when (pos? (or min-value 0)) min-value)
                     :placeholder "0.00"
                     :aria-label "Minimum price per copy, in euros"
-                    :class "input input-sm input-bordered w-24"}]]
+                    :class "input input-sm w-24"}]]
           [:button {:type "submit" :class "btn btn-sm btn-primary"} "Apply"]
           ;; Gated on every filter, free-only included: a bookmarked free-only
           ;; URL must still offer a way back to the whole pile.

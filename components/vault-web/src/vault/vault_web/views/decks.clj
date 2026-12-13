@@ -62,10 +62,10 @@
      [:form {:method "post" :action "/app/decks" :class "flex flex-wrap items-center gap-3"}
       [:input {:type "text" :name "name" :placeholder "Deck name" :required true
                :autocomplete "off"
-               :class "input input-sm input-bordered w-56"}]
+               :class "input input-sm w-56"}]
       [:input {:type "text" :name "notes" :placeholder "Notes (optional)"
                :autocomplete "off"
-               :class "input input-sm input-bordered w-72"}]
+               :class "input input-sm w-72"}]
       [:button {:type "submit" :class "btn btn-primary btn-sm"} "Create"]]
      [:p {:class "text-xs text-base-content/60 mt-3"}
       "A deck is a claim on your playable copies, not a withdrawal from them. "
@@ -279,10 +279,10 @@
         [:form {:method "post" :action (str "/app/deck/" deck-id)
                 :class "flex flex-wrap items-center gap-2"}
          [:input {:type "text" :name "name" :value (:name deck) :required true
-                  :autocomplete "off" :class "input input-sm input-bordered w-44"}]
+                  :autocomplete "off" :class "input input-sm w-44"}]
          [:input {:type "text" :name "notes" :value (or (:notes deck) "")
                   :placeholder "Notes" :autocomplete "off"
-                  :class "input input-sm input-bordered w-52"}]
+                  :class "input input-sm w-52"}]
          [:button {:type "submit" :class "btn btn-sm btn-primary"} "Save"]]
         ;; The confirmation is the browser's own: deleting is a form post like
         ;; any other, and the guard is a nicety, not a control.
@@ -305,12 +305,12 @@
         [:input {:type "search" :name "q" :value (or term "")
                  :autocomplete "off" :autofocus true
                  :placeholder "Search your playable cards by name…"
-                 :class "input input-sm input-bordered w-72"}]
+                 :class "input input-sm w-72"}]
         [:label {:class "label cursor-pointer gap-2"}
          [:input {:type "checkbox" :name "collection" :value "1"
                   :class "checkbox checkbox-sm"
                   :checked (boolean include-collection)}]
-         [:span {:class "label-text text-sm"} "include collection copies"]]
+         [:span {:class "text-sm"} "include collection copies"]]
         [:button {:type "submit" :class "btn btn-sm btn-primary"} "Search"]]
        (when (seq term)
          (if (seq results)

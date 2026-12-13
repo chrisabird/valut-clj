@@ -77,19 +77,18 @@
      [:h3 {:class "font-heading text-sm font-bold uppercase tracking-wide text-base-content/70 mb-3"}
       "Legacy database"]
      [:form {:method "post" :action "/app/migrate-legacy" :class "space-y-4"}
-      [:div {:class "form-control w-full"}
+      [:div {:class "w-full"}
        [:label {:class "label"}
-        [:span {:class "label-text"} "Path to the legacy vault.db file"]]
+        "Path to the legacy vault.db file"]
        [:input {:type         "text"
                 :name         "legacy"
                 :value        (or path "")
                 :placeholder  "/path/to/vault.db"
-                :class        "input input-bordered w-full font-mono text-xs"}]]
+                :class        "input w-full font-mono text-xs"}]]
       [:label {:class "label cursor-pointer justify-start gap-3"}
        [:input {:type "checkbox" :name "confirm" :value "yes"
                 :class "checkbox checkbox-sm"}]
-       [:span {:class "label-text"}
-        "I understand this overwrites the target database"]]
+       [:span "I understand this overwrites the target database"]]
       [:div {:class "flex gap-3"}
        [:button {:type "submit" :name "action" :value "check"
                  :class "btn btn-ghost btn-sm"}
