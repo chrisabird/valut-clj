@@ -3,7 +3,8 @@
    the tests can never touch the dev one. Foreign keys are on for the same
    reason they are for the app - the deck_cards cascade is only real when
    the REFERENCES clauses are enforced."
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.set :as cs]
+            [clojure.test :refer [deftest is testing]]
             [next.jdbc :as jdbc]
             [vault.db.migrator :as migrator]
             [vault.db.vault :as vault]))
@@ -161,7 +162,7 @@
           ;; so assert the named indexes are all still there rather than an
           ;; exact set.
           (vault/create-indexes! conn)
-          (is (clojure.set/subset?
+          (is (cs/subset?
                #{"idx_cards_set" "idx_cards_name" "idx_cards_set_num"
                  "idx_holdings_card" "idx_deck_cards_card"}
                (index-names))))))))

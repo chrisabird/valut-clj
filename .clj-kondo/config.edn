@@ -1,0 +1,12 @@
+;; A namespace's dashes map to underscores in the file name, so a brick
+;; directory like `web-ui` forces its namespaces to carry `web_ui`. The
+;; warning would only push the underscore elsewhere (`views-detail-parts`
+;; still lands in a directory that must be spelled `views_detail_parts`).
+;; Git holds this directory so a fresh checkout lints clean code as clean.
+{:linters {:underscore-in-namespace {:level :off}}
+
+ ;; kondo's parser reports every `deftest` after
+ ;; `api-holding-saves-without-a-reload` as an inline def. The Clojure
+ ;; reader confirms 30 balanced top-level forms, and the suite compiles
+ ;; and passes, so this is a kondo limitation, not a code problem.
+ :config-in-ns {vault.vault-web.routes-test {:linters {:inline-def {:level :off}}}}}

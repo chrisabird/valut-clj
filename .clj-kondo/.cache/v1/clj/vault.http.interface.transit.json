@@ -1,0 +1,1 @@
+["^ ","~$new-http-server",["^ ","~:row",6,"~:col",1,"~:fixed-arities",["~#set",[1]],"~:name","^0","~:ns","~$vault.http.interface","~:top-ns","^7","~:type","~:fn"],"~$wrap-exceptions",["^ ","^1",11,"^2",1,"^3",["^4",[2]],"^5","^;","^6","^7","^8","^7","~:arities",["^ ","~i2",["^ ","~:ret","^:"]],"^9","^:"],"~:filename","components/http/src/vault/http/interface.clj"]

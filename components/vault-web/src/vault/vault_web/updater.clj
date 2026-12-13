@@ -9,8 +9,7 @@
    web service runs a single worker: with several, each would have its own
    idea of whether an update is running. A restart forgets a finished job's
    log, which is fine - the outcome is in the database's meta timestamps."
-  (:require [clojure.string :as str]
-            [vault.scryfall.interface :as scryfall]))
+  (:require [vault.scryfall.interface :as scryfall]))
 
 (def kinds
   "The update types the buttons offer, as {key label}."
@@ -67,9 +66,9 @@
              ;; Never bulk mode here: the app keeps serving saves during the
              ;; import, and an unsynced journal could cost the collection,
              ;; not just the cards.
-             (do (scryfall/refresh! {:prices-only? (= kind "prices")
-                                     :log          log!})
-                 true)
+             (scryfall/refresh! {:prices-only? (= kind "prices")
+                                 :log          log!})
+             true
              (catch Exception e
                ;; Shown to the user, not swallowed: the type and the message
                ;; are what say whether a retry will help.

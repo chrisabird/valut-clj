@@ -4,6 +4,7 @@
    the any-users? question the sign-up card reads."
   (:require [clojure.test :refer [deftest is testing]]
             [next.jdbc :as jdbc]
+            [next.jdbc.result-set :as rs]
             [vault.db.migrator :as migrator]
             [vault.db.users :as users]))
 
@@ -83,7 +84,7 @@
                                 :password-hash "pbkdf2-ish"})
       (let [row (jdbc/execute-one!
                  conn ["SELECT email, name, password_hash, created_at FROM users"]
-                 {:builder-fn next.jdbc.result-set/as-unqualified-kebab-maps})]
+                 {:builder-fn rs/as-unqualified-kebab-maps})]
         (is (= "ada@vault.test" (:email row)))
         (is (= "Ada" (:name row)))
         (is (= "pbkdf2-ish" (:password-hash row))

@@ -63,7 +63,7 @@
                [:div {:class "flex items-center gap-2"}
                 [:input {:type "checkbox" :class "tickbox checkbox checkbox-sm"
                          :name field :value "1"
-                         :checked (boolean (pos? (or (get card (keyword field)) 0)))}]
+                         :checked (pos? (or (get card (keyword field)) 0))}]
                 [:input {:type "hidden" :name field :value "0"}]
                 [:select {:name (name condition)
                           :class "select select-sm w-44"

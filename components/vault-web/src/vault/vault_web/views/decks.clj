@@ -332,7 +332,7 @@
            [:p {:class "text-sm text-base-content/70 mt-4"}
             "No " (if include-collection "owned" "playable") " cards match “" term "”. "
             (when-not include-collection
-              "Tick " [:em "include collection copies"] " to search the rest of what you own.")]))]
+              (list "Tick " [:em "include collection copies"] " to search the rest of what you own."))]))]
 
       ;; The two sections, main first and always shown.
       (doall

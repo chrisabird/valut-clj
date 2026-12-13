@@ -24,7 +24,6 @@
    agreement for price data, so this is both the easier and the sanctioned
    route."
   (:require [cheshire.core :as json]
-          [clojure.java.io :as io]
           [clojure.string :as str]
           [honey.sql :as sql]
           [next.jdbc :as jdbc]
@@ -51,7 +50,7 @@
    generic ones."
   "MTGVault/0.1 (personal collection manager)")
 
-(def ^:private batch-size
+(def ^:private default-batch-size
   "Rows per commit during the card import. Committed batch by batch rather
    than once at the end because the web app serves saves while the import
    runs, and one transaction would hold SQLite's write lock for the whole
@@ -70,8 +69,12 @@
 
    `Accept-Encoding: identity` keeps the transport out of the body: the bulk
    file is a gzip file the pipeline decompresses itself (see `stream-cards`),
-   and letting a layer inflate or reinterpret the bytes would corrupt it."
-  [url & [headers]]
+   and letting a layer inflate or reinterpret the bytes would corrupt it.
+
+   An optional second argument is accepted for seam-compatibility with the
+   callers that pass one, and ignored: every request here carries the fixed
+   headers above."
+  [url & [_headers]]
   (let [^HttpURLConnection conn (-> (URI/create url) .toURL .openConnection)
         result (try
                  (doto conn
@@ -289,6 +292,11 @@
     (upsert! tx batch)))
 
 ;; ── The starred-printing fold ──────────────────────────────────────────────
+;;
+;; The fold reuses flush-batch!'s transaction seam: it passes `::stars` where
+;; the batch goes, and merge-stars!'s [merged orphans] comes back through the
+;; same return slot. The sentinel never reaches a database write - only the
+;; fn given here decides that.
 
 (defn- merge-stars!
   "Fold starred duplicates into their plain printings. Returns
@@ -348,9 +356,8 @@
    duplicate depends on a plain printing that may not have been streamed yet -
    and folded at the end. With `prices-only?` they are not deferred at all:
    the pass touches nothing but the two price columns."
-  [ds source & [{:keys [prices-only? http-get-fn source-stream-fn log seen-interval]
+  [ds source & [{:keys [prices-only? source-stream-fn log seen-interval]
                  :or   {log              (fn [_] nil)
-                        http-get-fn      http-get
                         source-stream-fn source-stream
                         seen-interval    progress-interval}}]]
   (let [upsert! (if prices-only? upsert-prices! upsert-cards!)
@@ -383,16 +390,19 @@
                                        (card-row card))
                               batch  (conj batch row)
                               kept   (inc kept)
-                              [batch kept] (if (>= (count batch) batch-size)
+                              [batch kept] (if (>= (count batch) default-batch-size)
                                              (do (flush-batch! ds upsert! batch)
                                                  [[] kept])
                                              [batch kept])]
                           (recur (rest cards) seen kept batch stars))))
-                    ;; The stream is done: the last batch, then the fold.
-                    (let [[kept batch] (if (seq batch)
-                                         (do (flush-batch! ds upsert! batch)
-                                             [kept []])
-                                         [kept batch])
+                    ;; The stream is done: flush the last batch, then the fold.
+                    ;; The fold writes through the same transaction seam, so
+                    ;; its [merged orphans] is the count - never a discarded
+                    ;; let. The flush empties the batch, and the accumulator
+                    ;; below is written from `batch` being empty, never from a
+                    ;; rebinding of it.
+                    (let [_ (when (seq batch)
+                              (flush-batch! ds upsert! batch))
                           [merged orphans] (if (seq stars)
                                              (flush-batch! ds (fn [tx _] (merge-stars! tx stars)) ::stars)
                                              [0 0])

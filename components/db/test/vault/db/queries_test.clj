@@ -15,6 +15,7 @@
    below assert them directly as well."
   (:require [clojure.test :refer [deftest is testing]]
             [next.jdbc :as jdbc]
+            [next.jdbc.result-set :as rs]
             [vault.db.migrator :as migrator]
             [vault.db.queries :as q]))
 
@@ -72,12 +73,12 @@
   [conn card-id]
   (:notes (jdbc/execute-one! conn
                              ["SELECT notes FROM holdings WHERE card_id = ?" card-id]
-                             {:builder-fn next.jdbc.result-set/as-unqualified-kebab-maps})))
+                             {:builder-fn rs/as-unqualified-kebab-maps})))
 
 (defn- holdings-rows
   [conn]
   (jdbc/execute-one! conn ["SELECT COUNT(*) AS n FROM holdings"]
-                     {:builder-fn next.jdbc.result-set/as-unqualified-kebab-maps}))
+                     {:builder-fn rs/as-unqualified-kebab-maps}))
 
 ;; ---- C2/C3: valuation ---------------------------------------------------------------
 
@@ -424,7 +425,7 @@
 
 (deftest annotate-marks-unranked-and-unpriced-as-no-opinion
   (with-db
-    (fn [conn]
+    (fn [_conn]
       ;; Unscored is a different answer from unremarkable: a card whose rarity
       ;; could not be ranked gets no multiple, and neither does an unpriced one.
       (let [baselines {"common" {:n 20 :median 1.0 :threshold 2.0 :names ["Cheap"]}}
@@ -432,14 +433,14 @@
                    [{:name "Cheap" :rarity "common" :price-eur 2.5 :type-line "Creature"}
                     {:name "Unranked" :rarity "mythic" :price-eur 50.0 :type-line "Creature"}
                     {:name "Cheap" :rarity "common" :price-eur nil :type-line "Creature"}]
-                   baselines)]
-        (let [[c0 c1 c2] cards]
-          (is (true? (:useful c0)))
-          (is (= 2.5 (:useful-mult c0)))
-          (is (false? (:useful c1)))
-          (is (nil? (:useful-mult c1)))
-          (is (true? (:useful c2)))
-          (is (nil? (:useful-mult c2))))))))
+                   baselines)
+            [c0 c1 c2] cards]
+        (is (true? (:useful c0)))
+        (is (= 2.5 (:useful-mult c0)))
+        (is (false? (:useful c1)))
+        (is (nil? (:useful-mult c1)))
+        (is (true? (:useful c2)))
+        (is (nil? (:useful-mult c2)))))))
 
 ;; ---- C11/C12: search and lookup (route-covered in Python, asserted here directly) --------
 
@@ -633,11 +634,11 @@
         (q/add-deck-card! conn deck "c1" "side" 1)
         (q/move-deck-card! conn deck "c1" "main")
         (let [rows (jdbc/execute! conn ["SELECT section, quantity FROM deck_cards ORDER BY section"]
-                                  {:builder-fn next.jdbc.result-set/as-unqualified-kebab-maps})]
+                                  {:builder-fn rs/as-unqualified-kebab-maps})]
           (is (= [["side" 3]] (mapv (fn [r] [(:section r) (:quantity r)]) rows))))
         (q/set-deck-card! conn deck "c1" "side" 0)
         (is (= 0 (:n (jdbc/execute-one! conn ["SELECT COUNT(*) AS n FROM deck_cards"]
-                                        {:builder-fn next.jdbc.result-set/as-unqualified-kebab-maps}))))))))
+                                        {:builder-fn rs/as-unqualified-kebab-maps}))))))))
 
 (deftest adding-twice-accumulates-rather-than-replacing
   (with-db
@@ -727,11 +728,11 @@
         (q/add-deck-card! conn deck "c1" "extra" 1)  ;; invalid section
         (q/add-deck-card! conn deck "c1" "main" 0)   ;; qty < 1
         (is (= 0 (:n (jdbc/execute-one! conn ["SELECT COUNT(*) AS n FROM deck_cards"]
-                                        {:builder-fn next.jdbc.result-set/as-unqualified-kebab-maps}))))
+                                        {:builder-fn rs/as-unqualified-kebab-maps}))))
         (q/set-deck-card! conn deck "c1" "bogus" 5)  ;; invalid section
         (q/move-deck-card! conn deck "c1" "bogus")   ;; invalid section
         (is (= 0 (:n (jdbc/execute-one! conn ["SELECT COUNT(*) AS n FROM deck_cards"]
-                                        {:builder-fn next.jdbc.result-set/as-unqualified-kebab-maps}))))))))
+                                        {:builder-fn rs/as-unqualified-kebab-maps}))))))))
 
 ;; ---- F: the sell screen ---------------------------------------------------------------------------
 

@@ -1,0 +1,60 @@
+;; The root deps.edn holds each brick in its :dev and :test aliases, and
+;; clojure-lsp reads its source paths from them.
+{;; A worktree is a whole checkout inside this one, and
+ ;; nothing above stops a crawl that ignores :source-paths.
+ :source-paths-ignore-regex [".*\\.claude.*" ".*target.*" ".*node_modules.*"]
+
+ :linters
+ {:clojure-lsp/unused-public-var
+  {:exclude #{;; Interface namespaces are the public API of each brick: they
+              ;; re-export what other bricks call, so clojure-lsp sees them as
+              ;; unused when it analyses files without the full cross-brick
+              ;; classpath. These are not dead code - they are the contract.
+              vault.config.interface/production?
+              vault.db.interface/db
+              vault.db.interface/find-user-by-email
+              vault.db.interface/migrate!
+              vault.db.interface/verify-password
+              vault.db.json/parse-json
+              vault.db.json/write-json
+              vault.errors.interface/duplicate-key?
+              vault.errors.interface/foreign-key?
+              vault.errors.interface/throw-not-found
+              vault.notes-web.handlers.notes/delete-handler
+              vault.notes-web.interface/create-note!
+              vault.notes-web.interface/delete-note!
+              vault.notes-web.interface/find-note
+              vault.notes-web.interface/update-note!
+              vault.scryfall.interface/bulk-source
+              vault.scryfall.interface/import-cards!
+              vault.scryfall.interface/import-sets!
+              vault.scryfall.interface/stream-cards
+              vault.session.interface/secure-cookie?
+              vault.session.interface/session-user
+              vault.vault-web.interface/add-deck-card-handler
+              vault.vault-web.interface/card-handler
+              vault.vault-web.interface/create-deck-handler
+              vault.vault-web.interface/deck-handler
+              vault.vault-web.interface/decks-handler
+              vault.vault-web.interface/delete-deck-handler
+              vault.vault-web.interface/edit-deck-card-handler
+              vault.vault-web.interface/holding-api-handler
+              vault.vault-web.interface/holding-form-handler
+              vault.vault-web.interface/migrate-legacy-handler
+              vault.vault-web.interface/search-handler
+              vault.vault-web.interface/sell-handler
+              vault.vault-web.interface/set-handler
+              vault.vault-web.interface/sets-handler
+              vault.vault-web.interface/start-update-handler
+              vault.vault-web.interface/stats-handler
+              vault.vault-web.interface/update-deck-handler
+              vault.vault-web.interface/update-handler
+              vault.vault-web.interface/updater-start
+              vault.vault-web.interface/updater-status
+              vault.vault-web.interface/wants-handler
+              vault.web-request.interface/refused-toast
+              vault.web-request.interface/render
+              vault.web-request.interface/render-error
+              vault.web-request.interface/saved-outcomes
+              vault.web-request.render/respond-html
+              vault.web_ui.interface/button}}}}

@@ -40,14 +40,16 @@
     (when icon-svg-uri [:img {:src icon-svg-uri :alt "" :class "w-4 h-4"}])]
    [:td {} [:a {:href (str "/app/set/" set-code) :class "link link-hover font-medium"} set-name]]
    [:td {:class "text-center font-mono text-xs"} (str/upper-case set-code)]
-   [:td {:class "text-center font-mono text-xs"} (str (subs (str (or released-at "")) 0 (min 4 (count (str (or released-at ""))))))]
+   [:td {:class "text-center font-mono text-xs"}
+    (let [d (str (or released-at ""))] (subs d 0 (min 4 (count d))))]
    [:td {:class "text-right tabular-nums" :title (str owned-label " printings, either finish")}
     (or (:distinct-owned s) 0)]
    (when progress?
-     [:td {:class "text-right tabular-nums" :title "Printings of this set in the database"}
-      (or set-total "—")]
-     [:td {}
-      (views/progress-bar (:distinct-owned s) set-total)])
+     [:<>
+      [:td {:class "text-right tabular-nums" :title "Printings of this set in the database"}
+       (or set-total "—")]
+      [:td {}
+       (views/progress-bar (:distinct-owned s) set-total)]])
    [:td {:class "text-right tabular-nums"} (or total-cards 0)]
    [:td {:class "text-right tabular-nums"} (or collection-cards 0)]
    [:td {:class "text-right tabular-nums"} (or playable-cards 0)]
@@ -73,8 +75,10 @@
       [:th {:class "text-right"
             :title (str owned-label " printings, either finish")} owned-label]
       (when progress?
-        [:th {:class "text-right" :title "Printings of this set in the database"} "Cards"]
-        [:th {} "Progress"])
+        ;; A list, not a vector: hiccup reads a vector as one malformed
+        ;; element, so two sibling cells must be a sequence of forms.
+        (list [:th {:class "text-right" :title "Printings of this set in the database"} "Cards"]
+              [:th {} "Progress"]))
       [:th {:class "text-right"} "Copies"]
       [:th {:class "text-right"} "Coll."]
       [:th {:class "text-right"} "Play"]
@@ -107,7 +111,7 @@
        [:h2 {:class "font-heading text-lg font-bold mb-3"}
         "Collection "
         [:span {:class "text-sm font-normal text-base-content/60"}
-         (count collection-sets) " set" (when (not= 1 (count collection-sets)) "s")
+         (count collection-sets) (if (= 1 (count collection-sets)) " set" " sets")
          " · release order"]]]
        (if (seq collection-sets)
          (set-table collection-sets "Collected" true)
@@ -120,7 +124,7 @@
        [:h2 {:class "font-heading text-lg font-bold mb-3"}
         "Playable "
         [:span {:class "text-sm font-normal text-base-content/60"}
-         (count play-sets) " set" (when (not= 1 (count play-sets)) "s")
+         (count play-sets) (if (= 1 (count play-sets)) " set" " sets")
          " · release order"]]]
        (if (seq play-sets)
          (set-table play-sets "Playable" false)

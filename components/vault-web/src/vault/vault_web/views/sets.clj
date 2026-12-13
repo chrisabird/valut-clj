@@ -9,7 +9,7 @@
   "One set's row. The progress bar draws only when there is something to
    complete - a set with no printings here, or none owned, has no story."
   [{:keys [set-code set-name icon-svg-uri released-at set-type set-total
-           distinct-owned] :as s}]
+           distinct-owned]}]
   [:tr {:class (when (pos? (or distinct-owned 0)) "font-medium")}
    [:td {:class "w-8"}
     (when icon-svg-uri [:img {:src icon-svg-uri :alt "" :class "w-4 h-4"}])]

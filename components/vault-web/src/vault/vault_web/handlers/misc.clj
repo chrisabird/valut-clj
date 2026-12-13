@@ -118,7 +118,7 @@
   (fn [request]
     (let [error (updater/start (web-request/first-value (:form-params request) "kind"))]
       (resp/redirect (if error
-                       (str "/app/update?saved=refused")
+                       "/app/update?saved=refused"
                        "/app/update")))))
 
 (defn- first-param

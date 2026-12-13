@@ -14,6 +14,7 @@ java     = "temurin-21.0.13.1+2.0.LTS"
 clojure  = "1.12.8.1686"
 node     = "24.23.0"
 clj-kondo = "2026.08.04"
+"github:clojure-lsp/clojure-lsp" = "2026.10.15-11.42.38"
 # Watches the source directories for `mise run dev`, and nothing else. The
 # stack runs without it: `dev` says so and carries on if it is not installed.
 watchexec = "2.7.2"
@@ -161,13 +162,32 @@ run = "cd web && npm run watch:css"
 # ── Quality ──────────────────────────────────────────────────
 
 [tasks.lint]
-description = "Lint every namespace of every project"
+description = "Lint every namespace of every project: clj-kondo, then clojure-lsp"
 run = '''
 set -e
+
+# Every brick the web project is built from, plus the project's own source
+# directories. clj-kondo lints source, not dependencies: linting the classpath
+# would report every library's own warnings as this project's problems. It runs
+# from the root, so it loads .clj-kondo and its imports.
+status=0
+files=""
 for p in web; do
-  cp=$(cd "projects/$p" && clojure -Spath)
-  clj-kondo --lint "$cp" --parallel
+  dirs=""
+  for brick in $(sed -n 's|.*:local/root "\.\./\.\./\([^"]*\)".*|\1|p' "projects/$p/deps.edn"); do
+    for d in src test dev; do
+      [ ! -d "$brick/$d" ] || dirs="$dirs $brick/$d"
+    done
+  done
+  for d in test dev; do
+    [ ! -d "projects/$p/$d" ] || dirs="$dirs projects/$p/$d"
+  done
+  [ -d development/src ] && dirs="$dirs development/src"
+  echo "=== $p ===" && clj-kondo --parallel --lint $dirs || status=1
+  files="${files:+$files,}$(echo $dirs | tr ' ' ',')"
 done
+echo "=== clojure-lsp ===" && clojure-lsp diagnostics --project-root . --raw --filenames "$files" || status=1
+exit $status
 '''
 
 [tasks.poly]

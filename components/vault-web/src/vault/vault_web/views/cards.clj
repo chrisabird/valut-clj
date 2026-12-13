@@ -60,7 +60,7 @@
                :data-role  field
                :form       (str "f-" (:id card))
                :aria-label (str label " - " (:name card))
-               :checked    (boolean (pos? (or (get card (keyword field)) 0)))}]
+               :checked    (pos? (or (get card (keyword field)) 0))}]
       [:input {:type "hidden" :name field :value "0" :form (str "f-" (:id card))}]
       ;; `gradebox` is the script's hook for "a control that saves with its
       ;; row"; the select is enabled whatever the tick says, for the reason in
@@ -91,8 +91,9 @@
 
 (defn- row
   "One printing's row. `opts` carries the screen: `:show-set?`,
-   `:show-useful?`, `:sale?`, `:free-only?`."
-  [opts card next-url]
+   `:show-useful?`, `:sale?`, `:free-only?`. The row posts back through
+   `card-table`'s per-row forms, so it takes nothing but the card."
+  [opts card]
   (let [collected (+ (or (:collection card) 0) (or (:collection-foil card) 0))
         played    (+ (or (:playable card) 0) (or (:playable-foil card) 0))
         owned     (+ collected played)
@@ -209,14 +210,17 @@
        [:th {:class "text-center" :title "Playable copies, regular"} "Play"]
        [:th {:class "text-center vault-foilcol" :title "Playable copies, foil"} "Play ✦"]
        (when (:sale? opts)
-         [:th {:class "text-right"
-               :title (str "What one copy would fetch: the dearer finish among the "
-                           (if (:free-only? opts) "copies free to sell" "copies you hold playable"))}
-          "Sell"]
-         [:th {:class "text-right"
-               :title (str "What " (if (:free-only? opts) "the copies no deck has claimed" "every playable copy") " would raise together")}
-          "Raise"]
-         [:th {:class "text-center" :title "Playable copies not promised to a deck"} "Free"])
+         ;; A list, not a vector: hiccup reads a vector as one malformed
+         ;; element, so the three sibling cells must be a sequence of forms.
+         (list
+          [:th {:class "text-right"
+                :title (str "What one copy would fetch: the dearer finish among the "
+                            (if (:free-only? opts) "copies free to sell" "copies you hold playable"))}
+           "Sell"]
+          [:th {:class "text-right"
+                :title (str "What " (if (:free-only? opts) "the copies no deck has claimed" "every playable copy") " would raise together")}
+           "Raise"]
+          [:th {:class "text-center" :title "Playable copies not promised to a deck"} "Free"]))
        [:th {:class "text-right"} "Value"]
        ;; The Save button's own header, hidden with the button once the script
        ;; is running - the column would otherwise leave an empty gap.
@@ -225,7 +229,7 @@
       (if (seq cards)
         ;; A map, not a mapv: hiccup reads a vector of element vectors as one
         ;; malformed element, a sequence of forms as content it flattens.
-        (map (fn [card] (row opts card next-url)) cards)
+        (map (fn [card] (row opts card)) cards)
         ;; The empty table's one row, as a list for the same reason.
         (list [:tr [:td {:colspan 20 :class "text-center text-base-content/60 py-8"} "No cards."]]))]]]
    ;; One form per row, after the table: a form inside a tr is hoisted out by

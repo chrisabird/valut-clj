@@ -10,8 +10,7 @@
 
    The filters are a GET form, so a threshold worth returning to is a
    bookmarkable URL."
-  (:require [clojure.string :as str]
-            [vault.page-shell.interface :as page-shell]
+    (:require [vault.page-shell.interface :as page-shell]
             [vault.vault-web.vocabulary :as vocab]
             [vault.vault-web.views.cards :as cards]
             [vault.web_ui.interface :as views]))
@@ -108,7 +107,8 @@
          [:div
           [:span {:class "text-xl font-bold text-success tabular-nums"} (views/eur shown-value)]
           [:div {:class "text-xs text-base-content/70 mt-0.5"}
-           "shown · " (count cards) " printing" (when (not= 1 (count cards)) "s")
+           "shown · " (count cards)
+           (if (= 1 (count cards)) " printing" " printings")
            (when capped
              [:span {:class "text-warning"
                      :title (str "Only the " (count cards) " dearest are listed")}
@@ -117,9 +117,10 @@
           [:span {:class "text-xl font-bold tabular-nums"} (views/eur (:value totals))]
           [:div {:class "text-xs text-base-content/70 mt-0.5"}
            (if free-only "everything free to sell" "whole play pile")
-           " · " (or (:cards totals) 0) " printing"
-           (when (not= 1 (:cards totals)) "s")
-           ", " (or (:copies totals) 0) " cop" (when (not= 1 (:copies totals)) "ies" "y")
+           " · " (or (:cards totals) 0)
+           (if (= 1 (:cards totals)) " printing" " printings")
+           ", " (or (:copies totals) 0)
+           (if (= 1 (:copies totals)) " copy" " copies")
            (when (pos? (or (:unpriced totals) 0))
              [:span {:class "text-warning"
                      :title (str (:unpriced totals) " of those copies have no Cardmarket price and are not counted here")}
@@ -172,7 +173,8 @@
           [:p {:class "text-sm text-base-content/70"}
            "Nothing " (if free-only "free to sell" "in the play pile")
            " is worth " (views/eur min-value) " or more a copy. The "
-           (or (:cards totals) 0) " printing" (when (not= 1 (:cards totals)) "s")
+           (or (:cards totals) 0)
+           (if (= 1 (:cards totals)) " printing" " printings")
            " that match come to " (views/eur (:value totals)) " altogether."]))
 
       ;; The table. `next-url` carries the whole filter URL, so the no-JS

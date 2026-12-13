@@ -5,6 +5,7 @@
    original's tests/test_scryfall.py pins down, plus the streaming reader and
    the two import modes around them."
   (:require [cheshire.core :as json]
+          [clojure.set :as cs]
           [clojure.test :refer [deftest is testing]]
           [next.jdbc :as jdbc]
           [vault.db.migrator :as migrator]
@@ -356,7 +357,7 @@
           (is (some? (vault/get-meta conn "prices_updated_at")))
           (is (some? (vault/get-meta conn "cards_imported_at"))))
         (testing "the post-import indexes are built"
-          (is (clojure.set/subset?
+          (is (cs/subset?
                #{"idx_cards_set" "idx_cards_name" "idx_cards_set_num" "idx_holdings_card"}
                (index-names conn))))))))
 

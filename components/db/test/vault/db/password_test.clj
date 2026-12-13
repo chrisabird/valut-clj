@@ -2,7 +2,7 @@
   "The PBKDF2 helpers' round-trip: a hash verifies its own password and
    nothing else, the same password hashes to different strings, and a
    malformed hash simply does not verify."
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.test :refer [deftest is]]
             [vault.db.password :as pw]))
 
 (deftest a-hash-round-trips

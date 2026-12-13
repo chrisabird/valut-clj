@@ -61,7 +61,7 @@
     (let [params (:form-params request)
           name   (web-request/trimmed params "name")]
       (if-not (seq name)
-        (resp/redirect (str "/app/decks?saved=refused"))
+        (resp/redirect "/app/decks?saved=refused")
         (let [[id error] (write q/create-deck! db name
                                 (web-request/trimmed params "notes"))]
           (if error
@@ -123,7 +123,6 @@
   [db]
   (fn [request]
     (let [deck-id (parse-long (get-in request [:path-params :id]))
-          deck    (q/deck-by-id db deck-id)
           [_ error] (write q/delete-deck! db deck-id)]
       (resp/redirect (str "/app/decks" (if error "?saved=refused" "?saved=deleted"))))))
 

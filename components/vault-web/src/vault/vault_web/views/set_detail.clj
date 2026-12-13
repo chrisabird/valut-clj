@@ -135,7 +135,7 @@
   "The set page: stats, the three filters, the fine print, the card table, and
    the pager."
   [{:keys [user set-code set-info filters link-params counts stats baselines
-           useful-on useful-counts top useful-fractions page pages total
+           useful-on useful-counts top useful-fractions page pages
            cards next-url]}]
   (page-shell/page
    {:title (or (:name set-info) (str/upper-case set-code))

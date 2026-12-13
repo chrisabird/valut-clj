@@ -18,6 +18,7 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [next.jdbc :as jdbc]
+            [next.jdbc.result-set :as rs]
             [vault.db.migrator :as migrator]
             [vault.db.password :as pw]
             [vault.db.queries :as q]
@@ -188,7 +189,7 @@
 
 (deftest unknown-paths-under-app-are-404
   (with-db
-    (fn [{:keys [db conn]}]
+    (fn [{:keys [db] :as _sys}]
       (let [h (handler-of {:db db :config config})]
         (testing "the module mounts real routes, so a made-up path still 404s"
           (let [r (h {:request-method :get :uri "/app/definitely-not-a-route"})]
@@ -342,7 +343,7 @@
             note-of (fn []
                       (:notes (jdbc/execute-one!
                                db ["SELECT notes FROM holdings WHERE card_id = 'c1'"]
-                               {:builder-fn next.jdbc.result-set/as-unqualified-kebab-maps})))]
+                               {:builder-fn rs/as-unqualified-kebab-maps})))]
         ;; Only the card detail page submits a notes field; a save from a tick
         ;; list must not erase what was written there.
         (post-with-session h s "/app/card/c1/holding"
@@ -637,13 +638,56 @@
 (deftest legacy-migrate-without-confirmation-is-refused
   (with-db
     (fn [{:keys [db conn]}]
-      (let [h     (handler-of {:db db :config config})
-            s     (session-of h conn)
-            legacy (temp-legacy-file (java.io.File/createTempFile "legacy-ok" ".sqlite"))]
-        ;; A real, readable file - but the destructive action must still refuse
-        ;; without the checkbox.
-        (let [r (post-with-session h s "/app/migrate-legacy"
-                                   {"legacy" legacy "action" "migrate"})]
-          (is (= 200 (:status r)))
-          (is (re-find #"confirm" (:body r))
-              "the refusal asks for the confirmation"))))))
+      ;; A real, readable file - but the destructive action must still refuse
+      ;; without the checkbox.
+      (let [h      (handler-of {:db db :config config})
+            s      (session-of h conn)
+            legacy (temp-legacy-file (java.io.File/createTempFile "legacy-ok" ".sqlite"))
+            r      (post-with-session h s "/app/migrate-legacy"
+                                      {"legacy" legacy "action" "migrate"})]
+        (is (= 200 (:status r)))
+        (is (re-find #"confirm" (:body r))
+            "the refusal asks for the confirmation")))))
+
+(deftest deck-search-hint-is-real-content
+  (with-db
+    (fn [{:keys [db conn]}]
+      (add-set! conn)
+      ;; create-deck! answers the id directly, so the deck's page is one GET
+      ;; away without reading it back out of a table.
+      (let [h  (handler-of {:db db :config config})
+            s  (session-of h conn)
+            id (q/create-deck! db "Affinity")
+            r  (h {:request-method :get
+                   :uri            (str "/app/deck/" id)
+                   :query-params   {"q" "zzzz-no-such-card"}
+                   :headers        {"cookie" (:cookie s)}})
+            body (:body r)]
+        (is (= 200 (:status r)))
+        ;; The hint reads as a sentence: the emphasis rides on an <em> inside
+        ;; the paragraph, not on a bare string beside the words it should
+        ;; wrap.
+        (is (str/includes? body "cards match") body)
+        (is (re-find #"<em[^>]*>include collection copies</em>" body) body)))))
+
+(deftest sell-screen-counts-printings-and-copies-in-plain-english
+  (with-db
+    (fn [{:keys [db conn]}]
+      (add-set! conn)
+      (add-card! conn {:id "c1" :name "Lightning Bolt" :price 10.0})
+      (add-card! conn {:id "c2" :name "Birds of Paradise" :price 5.0 :number "1G"})
+      ;; set-holding! is told the complete new state, so every count the
+      ;; holdings schema carries is named -- a key left out is written as zero.
+      (q/set-holding! db "c1" {:collection 0 :collection-foil 0 :playable 1 :playable-foil 0})
+      (q/set-holding! db "c2" {:collection 0 :collection-foil 0 :playable 3 :playable-foil 0})
+      (let [h (handler-of {:db db :config config})
+            s (session-of h conn)
+            r (h {:request-method :get
+                  :uri            "/app/sell"
+                  :headers        {"cookie" (:cookie s)}})
+            body (:body r)]
+        (is (= 200 (:status r)))
+        (is (str/includes? body "2 printings") body)
+        (is (str/includes? body "4 copies") body)
+        (is (not (re-find #">ies<" body)) "no bare 'ies' tail left where a count ends")
+        (is (not (re-find #"\b1 copies\b" body)) "a singular count never takes the plural")))))

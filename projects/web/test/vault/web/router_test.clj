@@ -19,7 +19,9 @@
    user first, so the sign-in card is the one they see."
   (:require [clojure.test :refer [deftest is testing]]
             [next.jdbc :as jdbc]
+            [next.jdbc.result-set :as rs]
             [vault.db.migrator :as migrator]
+            [vault.db.password :as pw]
             [vault.db.users :as users]
             [vault.module.interface :as module]
             [vault.notes-web.module :as notes-web]
@@ -81,7 +83,7 @@
   ([conn email password]
    (users/create-user! conn {:email         email
                              :name          "Ada"
-                             :password-hash (vault.db.password/hash-password password)})))
+                             :password-hash (pw/hash-password password)})))
 
 (defn- sign-in
   "What a browser does: GET the sign-in page, keep its cookie and its token,
@@ -95,17 +97,6 @@
                           "password" password
                           "_csrf"    (csrf-token (:body form))}
          :headers        {"cookie" cookie}}))))
-
-(defn- session-of
-  "The browser state a signed-in user has: the cookie the sign-in POST set,
-   and a page of that session. The account is created first - the users table
-   is the only source of a sign-in now."
-  [h conn]
-  (create-user! conn)
-  (let [signed (sign-in h)]
-    {:cookie (set-cookie signed)
-     :page   (h {:request-method :get :uri "/dashboard"
-                 :headers        {"cookie" (set-cookie signed)}})}))
 
 (defn- sign-up
   "What a browser does on the sign-up card: GET the page (the sign-up card
@@ -347,7 +338,7 @@
         (is (= 1 (count (jdbc/execute! (:conn sys) ["SELECT id FROM users"])))
             "exactly one account was created")
         (let [row (jdbc/execute-one! (:conn sys) ["SELECT email, name, password_hash FROM users"]
-                                     {:builder-fn next.jdbc.result-set/as-unqualified-kebab-maps})]
+                                     {:builder-fn rs/as-unqualified-kebab-maps})]
           (is (= "ada@vault.test" (:email row)))
           (is (= "Ada" (:name row)))
           (is (re-find #"^\d+\$" (:password-hash row))

@@ -27,6 +27,7 @@
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [next.jdbc :as jdbc]
+            [next.jdbc.result-set :as rs]
             [vault.db.migrator :as migrator]))
 
 (def required-columns
@@ -73,7 +74,7 @@
                (when-let [name (:name row)]
                  (str name)))
              (jdbc/execute! conn ["SELECT name FROM sqlite_master WHERE type = 'table'"]
-                            {:builder-fn next.jdbc.result-set/as-unqualified-maps}))))
+                            {:builder-fn rs/as-unqualified-maps}))))
 
 (defn- columns-of
   "The column names of a table as strings, or nil when it is absent.
@@ -86,7 +87,7 @@
                      (subs table-name (inc i))
                      table-name)
         rows       (jdbc/execute! conn [(str "PRAGMA table_info(" bare ")")]
-                                  {:builder-fn next.jdbc.result-set/as-unqualified-maps})]
+                                  {:builder-fn rs/as-unqualified-maps})]
     (when (seq rows)
       (set (map (comp str :name) rows)))))
 

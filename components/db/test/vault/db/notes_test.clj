@@ -7,7 +7,6 @@
   (:require [clojure.test :refer [deftest is testing]]
             [next.jdbc :as jdbc]
             [vault.db.migrator :as migrator]
-            [vault.errors.interface :as errors]
             [vault.notes-web.db.notes :as notes-db]))
 
 (defn- with-db

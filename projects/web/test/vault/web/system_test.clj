@@ -6,6 +6,7 @@
   (:require [clojure.test :refer [deftest is testing]]
             [com.stuartsierra.component :as component]
             [next.jdbc :as jdbc]
+            [next.jdbc.result-set :as rs]
             [vault.db.migrator :as migrator]
             [vault.module.interface :as module]
             [vault.notes-web.module :as notes-web]
@@ -18,7 +19,7 @@
   [conn]
   (set (keep (fn [row] (:name row))
              (jdbc/execute! conn ["SELECT name FROM sqlite_master WHERE type = 'table'"]
-                            {:builder-fn next.jdbc.result-set/as-unqualified-maps}))))
+                            {:builder-fn rs/as-unqualified-maps}))))
 
 (deftest starting-the-system-applies-the-schema
   (testing "a fresh, empty database file gets the whole schema at start"
