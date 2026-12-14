@@ -1,2 +1,72 @@
+# Clojure
 .cpcache/
-.cpcache.bak/
+target/
+*.class
+*.jar
+
+# Environment
+.env
+.env.local
+
+# Editor
+.idea/
+.vscode/
+*.iml
+.calva/
+
+# clj-kondo and clojure-lsp config ARE committed - without them a fresh
+# checkout or worktree lints correct code as broken: the project's binding
+# macros and slingshot's try+ need the hooks to expand.
+# Only the analysis caches are machine-local.
+**/.clj-kondo/.cache/
+**/.lsp/.cache/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Node (CSS build tooling only)
+node_modules/
+
+# Terraform (the .terraform.lock.hcl provider lock IS committed)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+# An environment root's tfvars names its project, region and cell, and holds no
+# secret. It IS committed: it is what says which project an apply targets, and
+# adding a cell has to be reviewable.
+!infra/envs/*/*/*.tfvars
+crash.log
+
+# Generated frontend assets
+bases/web/resources/public/css/app.css
+bases/web/resources/public/vendor/
+
+# Design canvas viewers, rebuilt from the .dc.html sources (design/README.md)
+design/**/*.html
+!design/**/*.dc.html
+
+# .claude/ is shared project config - agents, skills, contracts, rules, hooks and
+# settings.json are all checked in. Only per-machine overrides and transient state
+# are ignored, so anything added here is shared by default rather than by allowlist.
+.claude/settings.local.json
+.claude/worktrees/
+.codex
+
+*.env
+
+# Per-worktree mise overrides (e.g. WEFT_TEST_DB)
+mise.local.toml
+
+# Written by nrepl.cmdline, so an editor can find the port a dev process serves
+.nrepl-port
+
+# The fake FarFetch's order book (fakes/farfetch/README.md)
+fakes/farfetch/.state.json
+tmp/
+# Knowledge base build output (kb/)
+kb/dist/
+kb/dist-prod/
+kb/.astro/
+__pycache__/

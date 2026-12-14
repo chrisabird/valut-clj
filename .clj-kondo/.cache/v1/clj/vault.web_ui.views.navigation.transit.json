@@ -1,1 +1,0 @@
-["^ ","~$breadcrumbs",["^ ","~:row",4,"~:col",1,"~:fixed-arities",["~#set",[1]],"~:name","^0","~:ns","~$vault.web_ui.views.navigation","~:top-ns","^7","~:arities",["^ ","~i1",["^ ","~:ret",["^4",["~:vector","~:nil"]],"~:args",["~:seqable"]]],"~:type","~:fn"],"~:filename","components/web-ui/src/vault/web_ui/views/navigation.clj"]

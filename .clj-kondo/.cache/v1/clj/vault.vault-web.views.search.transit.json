@@ -1,1 +1,0 @@
-["^ ","~$search-page",["^ ","~:row",7,"~:col",1,"~:fixed-arities",["~#set",[1]],"~:name","^0","~:ns","~$vault.vault-web.views.search","~:top-ns","^7","~:arities",["^ ","~i1",["^ ","~:args",[["^ ","~:op","~:keys","~:nilable",true,"~:opt",["^ ","~:term","~:seqable"]]]]],"~:type","~:fn"],"~:filename","components/vault-web/src/vault/vault_web/views/search.clj"]
