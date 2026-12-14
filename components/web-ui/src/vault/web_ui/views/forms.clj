@@ -1,7 +1,8 @@
 (ns vault.web_ui.views.forms
   "Form fields, in DaisyUI's `label` + `input` shape. Every field takes a
    `:name`, and `:value` pre-fills it - a re-render after a refused write
-   keeps what the person typed.")
+   keeps what the person typed."
+  (:require [clojure.string :as str]))
 
 (defn field
   "A labelled field. `:label` is the word above it, `:hint` the sentence under
@@ -26,8 +27,32 @@
    (when hint
      [:label {:class "label py-1 text-base-content/70"} hint])
    (when (seq content)
+     ;; The content goes straight in as the div's children. No fragment
+     ;; wrapper: hiccup2 has no fragment tag, so (into [:<>] content) here
+     ;; drew a literal `<<>>` element around it.
      [:div {:class "mt-1"}
-      (into [:<>] content)])])
+      content])])
+
+(defn input
+  "A bare input, for the inline filter controls a toolbar or table carries:
+   `:size` `:sm` or `:xs`, `:width` a Tailwind width (`:sm` is `w-24`), and
+   `:class` any extra class. The type defaults to `text`; every other opt -
+   `:type`, `:name`, `:value`, `:placeholder` - goes straight on the element."
+  [{:keys [size width class] :as opts}]
+  [:input (merge (dissoc opts :size :width :class)
+                 {:type  (or (:type opts) "text")
+                  :class (str/join " " (remove nil?
+                                               ["input"
+                                                (case size
+                                                  :sm "input-sm"
+                                                  :xs "input-xs"
+                                                  nil)
+                                                (case width
+                                                  :sm "w-24"
+                                                  :md "w-44"
+                                                  :lg "w-56"
+                                                  nil)
+                                                class]))})])
 
 (defn text-field
   "A one-line field."
@@ -75,6 +100,57 @@
      [:label {:class "label py-1 text-error"} error])
    (when hint
      [:label {:class "label py-1 text-base-content/70"} hint])])
+
+(defn checkbox-field
+  "A labelled checkbox: the box first, then the word beside it, so the whole
+   label is the click target. `:size` `:sm` (the default) or `:xs`; `:block?`
+   lays the label out `justify-start gap-3` for a full-width form row rather
+   than a filter toolbar's `cursor-pointer gap-2`; `:hint` the small dimmed
+   sentence after the label. `:value` is what the box submits (default `\"1\"`)."
+  [{:keys [name label size block? hint value checked attrs]}]
+  [:label {:class (str "label "
+                       (if block? "cursor-pointer justify-start gap-3"
+                                   "cursor-pointer gap-2"))}
+   ;; The extra attrs land on the box, not on the label: a stray class or id
+   ;; belongs to the control, and the label keeps only its layout classes.
+   [:input (merge (dissoc attrs :class)
+                  {:type "checkbox"
+                   :name name
+                   :value (or value "1")
+                   :class (str "checkbox "
+                               (case size
+                                 :xs "checkbox-xs"
+                                 "checkbox-sm"))
+                   :checked (boolean checked)})]
+   [:span label]
+   (when hint
+     [:span {:class "text-sm text-base-content/70"} hint])])
+
+(defn tick-pair
+  "One tickbox with its hidden `0`, as the vector pair the card table and the
+   card page hold in a cell: the checkbox first, then the hidden `0`, both
+   submitted with the row so the tick's presence or absence decides without
+   JavaScript. `:form` associates both with a named form, so one form can
+   save many rows. `:class` adds an extra class to the box; `:data-role`
+   defaults to `:name`.
+
+   The classes and the order of the two inputs are a correctness rule, not a
+   style - the no-JS contract depends on them, so this returns a pair, not a
+   fragment that hides the order."
+  [{:keys [name label checked form class data-role]}]
+  [[:input (cond-> {:type       "checkbox"
+                    :class      (str "tickbox checkbox checkbox-sm"
+                                     (when class (str " " class)))
+                    :name       name
+                    :value      "1"
+                    :data-role  (or data-role name)
+                    :aria-label label
+                    :checked    (boolean checked)}
+             form (assoc :form form))]
+   [:input (cond-> {:type  "hidden"
+                    :name  name
+                    :value "0"}
+             form (assoc :form form))]])
 
 (defn form-actions
   "A form's submit row: its submit button and a cancel link."

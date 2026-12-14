@@ -4,16 +4,28 @@
 
 (defn alert
   "DaisyUI's `alert` for a standing fact, a finding or a failure: `head` over
-   `body`. `:level` `:info`, `:warning` or `:error` sets its colour. Nil with
-   no `head`."
-  [{:keys [level attrs]} head & body]
+   `body`. `:level` `:info`, `:warning` or `:error` sets its colour. `:size`
+   `:sm` sets `text-sm`; `:shadow?` and `:border?` add `shadow-sm` and the
+   `base-300` border, which is what the coloured standing alerts carry. A
+   `:level` with no colour class of its own (`:error`, `:warning`) draws as
+   its colour with a shadow and text size rather than as a neutral box.
+   Nil with no `head`."
+  [{:keys [level size shadow? attrs]} head & body]
   (when (some? head)
-    (let [colour ({:info "alert-info" :warning "alert-warning" :error "alert-error"} level)
-          classes (->> ["alert" (or colour "bg-base-100 shadow border border-base-300")
+    (let [colour  ({:info "alert-info" :warning "alert-warning" :error "alert-error"} level)
+          classes (->> ["alert"
+                        (if colour
+                          colour
+                          (str "bg-base-100 shadow border border-base-300"
+                               (when shadow? " shadow-sm")))
+                        (when colour
+                          (str/join " " (remove nil?
+                                                [(when shadow? "shadow-sm")
+                                                 (when (= :sm size) "text-sm")])))
                         (:class attrs)]
                        (remove nil?)
                        (str/join " "))]
-      [:div (cond-> (assoc attrs :class classes)
+      [:div (cond-> (merge (dissoc attrs :class) {:class classes})
               (= :error level) (assoc :role "alert"))
        [:span {:class "text-sm min-w-0 break-words"}
         [:p {:class "font-medium"} head]
@@ -44,5 +56,8 @@
      [:div {:class "mt-4"}
       [:a {:href action-url :class "btn btn-primary"} action-label]])
    (when (seq content)
+     ;; The content goes straight in as the div's children. No fragment
+     ;; wrapper: hiccup2 has no fragment tag, so (into [:<>] content) here
+     ;; drew a literal `<<>>` element around it.
      [:div {:class "mt-4"}
-      (into [:<>] content)])])
+      content])])
