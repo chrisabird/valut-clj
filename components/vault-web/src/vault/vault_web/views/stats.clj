@@ -58,6 +58,8 @@
          (with-commas (:owned report)) " physical cards")]])
 
 (defn- counts-table [report cards priced]
+  ;; A bare tbody table: the report is a list of facts under th labels, not a
+  ;; columns/rows table, and the rows carry classes of their own.
   [:table {:class "table table-sm"}
    [:tbody
     (path-row report)
@@ -74,18 +76,15 @@
   [report]
   (let [cards  (or (:cards report) 0)
         priced (or (:priced report) 0)
-        empty? (and (zero? cards) (zero? (or (:sets report) 0)))
-        body   (if empty?
-                 (views/empty-state
-                  {:title        "Nothing imported yet"
-                   :description  "The database exists but holds no cards or sets. Run an update to fill it."
-                   :action-label "Go to Update"
-                   :action-url   "/app/update"})
-                 (counts-table report cards priced))]
-    [:div {:class "card bg-base-100 shadow p-5 max-w-2xl"}
-     [:h3 {:class "font-heading text-sm font-bold uppercase tracking-wide text-base-content/70 mb-3"}
-      "Database"]
-     body]))
+        empty? (and (zero? cards) (zero? (or (:sets report) 0)))]
+    (views/panel {:title "Database" :width :wide}
+      (if empty?
+        (views/empty-state
+         {:title        "Nothing imported yet"
+          :description  "The database exists but holds no cards or sets. Run an update to fill it."
+          :action-label "Go to Update"
+          :action-url   "/app/update"})
+        (counts-table report cards priced)))))
 
 (defn- stamp-row
   "One freshness row, or nothing when the stamp is absent."
@@ -98,23 +97,18 @@
 (defn- stamps-card
   "The freshness timestamps card, in the order the update screen lists them."
   [stamps]
-  [:div {:class "card bg-base-100 shadow p-5 max-w-2xl"}
-   [:h3 {:class "font-heading text-sm font-bold uppercase tracking-wide text-base-content/70 mb-3"}
-    "Last updated"]
+  (views/panel {:title "Last updated" :width :wide}
    [:table {:class "table table-sm"}
     [:tbody
      (stamp-row "Cards and sets" "cards_imported_at" (get stamps "cards_imported_at"))
      (stamp-row "Prices" "prices_updated_at" (get stamps "prices_updated_at"))
-     (stamp-row "Scryfall bulk file" "bulk_data_updated_at" (get stamps "bulk_data_updated_at"))]]])
+     (stamp-row "Scryfall bulk file" "bulk_data_updated_at" (get stamps "bulk_data_updated_at"))]]))
 
 (defn stats-page
   "The stats screen. `report` is the report map (or nil when the database is
    not there), `stamps` the import timestamps keyed by their meta names."
   [{:keys [user report stamps]}]
-  (let [header    (views/page-header
-                   {:title    "Stats"
-                    :subtitle "What is in the database, and how fresh it is."})
-        main-card (if (nil? report)
+  (let [main-card (if (nil? report)
                     (views/empty-state
                      {:title        "No database yet"
                       :description  "Run the import first - the stats screen measures the imported database."
@@ -124,7 +118,9 @@
         fresh-card (when (seq stamps) (stamps-card stamps))]
     (page-shell/page
      {:title "Stats" :user user :active-path "/app/stats"}
-     header
+     (views/page-header
+      {:title    "Stats"
+       :subtitle "What is in the database, and how fresh it is."})
      [:div {:class "space-y-6"}
       main-card
       fresh-card])))

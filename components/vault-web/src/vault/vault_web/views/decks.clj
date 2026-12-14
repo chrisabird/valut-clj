@@ -82,7 +82,8 @@
                   {:label "Status"}
                   {:label "Updated"}]
         :rows    (map deck-row decks)
-        :label   "Decks"})
+        :label   "Decks"
+        :scroll? true})
       [:p {:class "text-sm text-base-content/70"}
        "No decks yet. Create one above, then search your playable cards to fill it."])]))
 

@@ -10,7 +10,7 @@
 
    The filters are a GET form, so a threshold worth returning to is a
    bookmarkable URL."
-    (:require [vault.page-shell.interface :as page-shell]
+  (:require [vault.page-shell.interface :as page-shell]
             [vault.vault-web.vocabulary :as vocab]
             [vault.vault-web.views.cards :as cards]
             [vault.web_ui.interface :as views]))
@@ -18,10 +18,11 @@
 (defn- chip
   "One filter chip: a checkbox that submits on change where there is
    JavaScript, and the Apply button is what makes the same form work without
-   it. The chip's look follows the box, so the label wraps both. `content` is
-   the chip's own mark - a colour pip, a rarity chip - and `label` the word
-   beside it; the free-to-sell chip passes its word as both, since it has no
-   separate mark."
+   it. The chip's look follows the box, so the label wraps both - a hand-rolled
+   chip, not a checkbox-field, because the chip's whole look is the label's.
+   `content` is the chip's own mark - a colour pip, a rarity chip - and
+   `label` the word beside it; the free-to-sell chip passes its word as both,
+   since it has no separate mark."
   [name value checked content label]
   [:label {:class (str "flex items-center gap-2 px-3 py-1.5 rounded-field border text-sm cursor-pointer select-none "
                        (if checked
@@ -41,109 +42,107 @@
    screen together, so a threshold can never read as an empty collection."
   [{:keys [user cards min-value colors rarities free-only totals shown-value
            capped toast next-url]}]
-  (let [subject  (if free-only "copies free to sell" "playable copies")
+  (let [subject (if free-only "copies free to sell" "playable copies")
         any-set? (or (pos? (or min-value 0)) (seq colors) (seq rarities) free-only)]
     (page-shell/page
      {:title "Worth Selling" :user user :active-path "/app/sell" :toast toast}
-     (views/page-header {:title    "Worth Selling"
+     (views/page-header {:title "Worth Selling"
                          :subtitle (str "—" subject)})
      [:div {:class "space-y-6"}
       [:div {:class "grid md:grid-cols-2 gap-4"}
        ;; The filters.
-       [:div {:class "card bg-base-100 shadow p-5"}
-        [:h3 {:class "font-heading text-sm font-bold uppercase tracking-wide text-base-content/70 mb-3"}
-         "Filters"]
-        [:form {:method "get" :action "/app/sell" :class "space-y-4"}
-         [:div {:class "flex items-center gap-2 flex-wrap"}
-          [:span {:class "text-xs uppercase tracking-wide text-base-content/60 w-24"} "Worth at least"]
-          [:span {:class "flex items-center gap-1"}
-           "€"
-           [:input {:type "number" :name "min" :min "0" :step "0.5"
-                    :value (when (pos? (or min-value 0)) min-value)
-                    :placeholder "0.00"
-                    :aria-label "Minimum price per copy, in euros"
-                    :class "input input-sm w-24"}]]
-          [:button {:type "submit" :class "btn btn-sm btn-primary"} "Apply"]
+       (views/panel {:title "Filters"}
+                    [:form {:method "get" :action "/app/sell" :class "space-y-4"}
+                     [:div {:class "flex items-center gap-2 flex-wrap"}
+                      [:span {:class "text-xs uppercase tracking-wide text-base-content/60 w-24"} "Worth at least"]
+                      [:span {:class "flex items-center gap-1"}
+                       "€"
+                       (views/input {:type "number" :name "min" :min "0" :step "0.5"
+                                     :value (when (pos? (or min-value 0)) min-value)
+                                     :placeholder "0.00"
+                                     :aria-label "Minimum price per copy, in euros"
+                                     :size :sm :class "w-24"})]
+                      (views/button {:type "submit" :size :sm :variant :primary} "Apply")
           ;; Gated on every filter, free-only included: a bookmarked free-only
           ;; URL must still offer a way back to the whole pile.
-          (when any-set?
-            [:a {:href "/app/sell" :class "btn btn-sm btn-ghost"} "Clear"])]
-         [:div {:class "flex items-center gap-2 flex-wrap"}
-          [:span {:class "text-xs uppercase tracking-wide text-base-content/60 w-24"} "Copies"]
-          (chip "free" "1" free-only nil "Only copies free to sell")]
-         [:div {:class "flex items-center gap-2 flex-wrap"}
-          [:span {:class "text-xs uppercase tracking-wide text-base-content/60 w-24"} "Colour"]
-          (doall
-           (for [[code label] vocab/color-filters]
-             ^{:key code}
-             (chip "color" code (contains? (set colors) code)
-                   [:span {:class (str "inline-flex items-center justify-center min-w-4 h-4 rounded-full text-[10px] font-bold px-0.5 "
-                                        (case code
-                                          "W" "bg-pip-w text-base-content"
-                                          "U" "bg-pip-u text-base-content"
-                                          "B" "bg-pip-b text-base-content"
-                                          "R" "bg-pip-r text-base-content"
-                                          "G" "bg-pip-g text-base-content"
-                                          "bg-pip text-base-content"))}
-                    code]
-                   label)))]
-         [:div {:class "flex items-center gap-2 flex-wrap"}
-          [:span {:class "text-xs uppercase tracking-wide text-base-content/60 w-24"} "Rarity"]
-          (doall
-           (for [rarity vocab/rarity-order]
-             ^{:key rarity}
-             (chip "rarity" rarity (contains? (set rarities) rarity)
-                   (views/rarity-chip rarity) rarity)))]
-         [:p {:class "text-xs text-base-content/60"}
-          "Nothing ticked means every colour and every rarity, not none of them. "
-          "A colour matches any card containing it, so a Boros card answers to "
-          "both White and Red."]]]
+                      (when any-set?
+                        (views/button {:href "/app/sell" :size :sm :variant :ghost} "Clear"))]
+                     [:div {:class "flex items-center gap-2 flex-wrap"}
+                      [:span {:class "text-xs uppercase tracking-wide text-base-content/60 w-24"} "Copies"]
+                      (chip "free" "1" free-only nil "Only copies free to sell")]
+                     [:div {:class "flex items-center gap-2 flex-wrap"}
+                      [:span {:class "text-xs uppercase tracking-wide text-base-content/60 w-24"} "Colour"]
+                      (doall
+                       (for [[code label] vocab/color-filters]
+                         ^{:key code}
+             ;; The pip's classes are the theme's own tokens, passed through
+             ;; as written - not a component's business.
+                         (chip "color" code (contains? (set colors) code)
+                               [:span {:class (str "inline-flex items-center justify-center min-w-4 h-4 rounded-full text-[10px] font-bold px-0.5 "
+                                                   (case code
+                                                     "W" "bg-pip-w text-base-content"
+                                                     "U" "bg-pip-u text-base-content"
+                                                     "B" "bg-pip-b text-base-content"
+                                                     "R" "bg-pip-r text-base-content"
+                                                     "G" "bg-pip-g text-base-content"
+                                                     "bg-pip text-base-content"))}
+                                code]
+                               label)))]
+                     [:div {:class "flex items-center gap-2 flex-wrap"}
+                      [:span {:class "text-xs uppercase tracking-wide text-base-content/60 w-24"} "Rarity"]
+                      (doall
+                       (for [rarity vocab/rarity-order]
+                         ^{:key rarity}
+                         (chip "rarity" rarity (contains? (set rarities) rarity)
+                               (views/rarity-chip rarity) rarity)))]
+                     [:p {:class "text-xs text-base-content/60"}
+                      "Nothing ticked means every colour and every rarity, not none of them. "
+                      "A colour matches any card containing it, so a Boros card answers to "
+                      "both White and Red."]])
 
        ;; The value the filters are showing.
-       [:div {:class "card bg-base-100 shadow p-5"}
-        [:h3 {:class "font-heading text-sm font-bold uppercase tracking-wide text-base-content/70 mb-3"}
-         "Value"]
-        [:div {:class "space-y-3"}
-         [:div
-          [:span {:class "text-xl font-bold text-success tabular-nums"} (views/eur shown-value)]
-          [:div {:class "text-xs text-base-content/70 mt-0.5"}
-           "shown · " (count cards)
-           (if (= 1 (count cards)) " printing" " printings")
-           (when capped
-             [:span {:class "text-warning"
-                     :title (str "Only the " (count cards) " dearest are listed")}
-              " · capped"])]]
-         [:div
-          [:span {:class "text-xl font-bold tabular-nums"} (views/eur (:value totals))]
-          [:div {:class "text-xs text-base-content/70 mt-0.5"}
-           (if free-only "everything free to sell" "whole play pile")
-           " · " (or (:cards totals) 0)
-           (if (= 1 (:cards totals)) " printing" " printings")
-           ", " (or (:copies totals) 0)
-           (if (= 1 (:copies totals)) " copy" " copies")
-           (when (pos? (or (:unpriced totals) 0))
-             [:span {:class "text-warning"
-                     :title (str (:unpriced totals) " of those copies have no Cardmarket price and are not counted here")}
-              " · " (:unpriced totals) " unpriced"])]]]
-        [:p {:class "text-xs text-base-content/60 mt-3"}
-         "Sell is what one copy would fetch — the dearer of the finishes you "
-         "hold, so a foil is never hidden behind a cheap regular. Raise is "
-         "what those copies would make together, each finish at its own price. "
-         "Free counts the copies no deck has claimed: selling past that costs "
-         "a deck a card. Cards with no published Cardmarket price cannot clear "
-         "a threshold and drop out once one is set."]
-        (when free-only
+       (views/panel {:title "Value"}
+                    [:div {:class "space-y-3"}
+                     [:div
+                      [:span {:class "text-xl font-bold text-success tabular-nums"} (views/eur shown-value)]
+                      [:div {:class "text-xs text-base-content/70 mt-0.5"}
+                       "shown · " (count cards)
+                       (if (= 1 (count cards)) " printing" " printings")
+                       (when capped
+                         [:span {:class "text-warning"
+                                 :title (str "Only the " (count cards) " dearest are listed")}
+                          " · capped"])]]
+                     [:div
+                      [:span {:class "text-xl font-bold tabular-nums"} (views/eur (:value totals))]
+                      [:div {:class "text-xs text-base-content/70 mt-0.5"}
+                       (if free-only "everything free to sell" "whole play pile")
+                       " · " (or (:cards totals) 0)
+                       (if (= 1 (:cards totals)) " printing" " printings")
+                       ", " (or (:copies totals) 0)
+                       (if (= 1 (:copies totals)) " copy" " copies")
+                       (when (pos? (or (:unpriced totals) 0))
+                         [:span {:class "text-warning"
+                                 :title (str (:unpriced totals) " of those copies have no Cardmarket price and are not counted here")}
+                          " · " (:unpriced totals) " unpriced"])]]]
+                    [:p {:class "text-xs text-base-content/60 mt-3"}
+                     "Sell is what one copy would fetch — the dearer of the finishes you "
+                     "hold, so a foil is never hidden behind a cheap regular. Raise is "
+                     "what those copies would make together, each finish at its own price. "
+                     "Free counts the copies no deck has claimed: selling past that costs "
+                     "a deck a card. Cards with no published Cardmarket price cannot clear "
+                     "a threshold and drop out once one is set."]
+                    (when free-only
           ;; The repricing is the surprise, so it is spelled out rather than
           ;; left to be discovered: a card can leave the list on a threshold
           ;; it cleared a moment ago, and that is the filter working.
-          [:p {:class "text-xs text-base-content/60 mt-2"}
-           "Every price here now describes the copies free to sell, not the "
-           "whole pile — so a card can drop below a threshold it cleared a "
-           "moment ago. Which finish a deck holds is not recorded, so decks "
-           "are taken to sleeve regular copies first, the same assumption deck "
-           "values already make. A dear regular sleeved beside a cheap foil "
-           "therefore prices at the foil, that being the copy actually going "
-           "spare."])]]
+                      [:p {:class "text-xs text-base-content/60 mt-2"}
+                       "Every price here now describes the copies free to sell, not the "
+                       "whole pile — so a card can drop below a threshold it cleared a "
+                       "moment ago. Which finish a deck holds is not recorded, so decks "
+                       "are taken to sleeve regular copies first, the same assumption deck "
+                       "values already make. A dear regular sleeved beside a cheap foil "
+                       "therefore prices at the foil, that being the copy actually going "
+                       "spare."]))]
 
       ;; Why the list is empty, when it is.
       (when (empty? cards)
@@ -154,19 +153,18 @@
              "Nothing is free to sell — every playable copy"
              (when (or (seq colors) (seq rarities)) " in those colours and rarities")
              " is promised to a "
-             [:a {:href "/app/decks" :class "link"} "deck"]
+             (views/link {:href "/app/decks"} "deck")
              ". "
              ;; The way back to the whole pile, keeping the other filters.
-             [:a {:href (str "/app/sell"
-                             (when (pos? (or min-value 0)) (str "?min=" min-value)))
-                  :class "link"}
-              "Show every playable copy"]
+             (views/link {:href (str "/app/sell"
+                                     (when (pos? (or min-value 0)) (str "?min=" min-value)))}
+                         "Show every playable copy")
              " to sell one anyway."]
             [:p {:class "text-sm text-base-content/70"}
              "Nothing here to sell — no copies are set aside to play"
              (when (or (seq colors) (seq rarities)) " in those colours and rarities")
              ". Playable copies are the ones "
-             [:a {:href "/app/decks" :class "link"} "decks"]
+             (views/link {:href "/app/decks"} "decks")
              " are built from."])
 
           (pos? (or min-value 0))

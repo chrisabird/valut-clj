@@ -14,10 +14,10 @@
                        :subtitle "Find a printing by name."})
    [:div {:class "space-y-4"}
     [:form {:method "get" :action "/app/search" :class "flex items-center gap-3"}
-     [:input {:type "search" :name "q" :value (or term "")
-              :placeholder "Card name…" :autofocus true
-              :class "input input-sm w-64"}]
-     [:button {:type "submit" :class "btn btn-sm btn-primary"} "Search"]
+     (views/input {:type "search" :name "q" :value (or term "")
+                   :placeholder "Card name…" :autofocus true
+                   :size :sm :class "w-64"})
+     (views/button {:type "submit" :size :sm :variant :primary} "Search")
      (when (seq term)
        [:span {:class "text-sm text-base-content/60"}
         (count cards) " result" (when (not= 1 (count cards)) "s")

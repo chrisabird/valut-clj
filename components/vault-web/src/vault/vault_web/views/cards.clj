@@ -138,10 +138,11 @@
       (views/cell {:align :center}
         [:span {:class "vault-owned-total font-semibold text-success"}
          (when (pos? owned) owned)])
-      (doseq [[field label] tick-fields]
-        (tick-cell field label card))
-      (doseq [[field label] count-fields]
-        (count-cell field label card))
+      ;; A mapcat, not a doseq: a doseq inside this call's argument list
+      ;; evaluates to nil and table-row's (remove nil?) would drop every tick
+      ;; and count cell. A mapcat returns the cells as a sequence of forms.
+      (mapcat (fn [[field label]] (tick-cell field label card)) tick-fields)
+      (mapcat (fn [[field label]] (count-cell field label card)) count-fields)
       (when (:sale? opts)
         ;; Both prices change subject with the free-only filter, so both say
         ;; which copies they are counting rather than leaving a reader to work

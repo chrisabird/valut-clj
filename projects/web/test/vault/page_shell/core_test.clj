@@ -70,6 +70,15 @@
       (is (re-find #"href=\"/app/update\"" html)
           "the menu links to the update screen"))))
 
+(deftest the-navbar-menu-opens-without-javascript
+  (testing "the summary needs a <details> parent, or it opens nothing"
+    (let [html (page {:title "Dashboard"
+                      :user {:email "demo@vault.test"}})]
+      (is (re-find #"<details" html)
+          "the menu is a details/summary pair")
+      (is (< (.indexOf html "<details") (.indexOf html "<summary"))
+          "the details opens before the summary"))))
+
 (deftest the-current-nav-row-is-marked
   (testing "so a person can see where they are"
     (let [html (page {:user {:email "demo@vault.test"}

@@ -88,11 +88,8 @@
      [:input {:type "search" :name "q" :placeholder "Search cards…"
               :class "input input-sm w-full"}]]]
    [:div {:class "navbar-end gap-3"}
-    [:div {:class "dropdown dropdown-end"}
-     [:summary {:class "btn btn-ghost btn-sm" :aria-label "Menu"} "Menu"]
-     [:ul {:tabindex "0"
-           :class "dropdown-content menu menu-sm bg-base-100 shadow w-56 rounded-box"}
-      [:li [:a {:href "/app/update"} "Update from Scryfall"]]]]
+    (views/dropdown-menu {:label "Menu"
+                          :items [{:label "Update from Scryfall" :href "/app/update"}]})
     [:span {:class "text-sm text-base-content/70"} (:email user)]]])
 
 (defn- toast-slot

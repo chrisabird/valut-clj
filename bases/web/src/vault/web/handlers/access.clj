@@ -22,7 +22,7 @@
   (page-shell/page
    {:title "Sign in"}
    [:div {:class "card bg-base-100 shadow w-full max-w-sm mx-auto"}
-    [:div {:class "card-body"}
+    (views/card-body {}
      [:h1 {:class "card-title justify-center"} "Sign in"]
      (when error
        (views/alert {:level :error} error))
@@ -33,7 +33,7 @@
        (views/text-field {:label "Password" :name "password" :type "password"
                           :required? true})]
       [:div {:class "mt-6"}
-       [:button {:type "submit" :class "btn btn-primary w-full"} "Sign in"]]]]]))
+       (views/button {:type "submit" :variant :primary :size :form} "Sign in")]])]))
 
 (defn- sign-up-page
   "The sign-up card: name, email and password, and the error of a refused
@@ -42,7 +42,7 @@
   (page-shell/page
    {:title "Create your account"}
    [:div {:class "card bg-base-100 shadow w-full max-w-sm mx-auto"}
-    [:div {:class "card-body"}
+    (views/card-body {}
      [:h1 {:class "card-title justify-center"} "Create your account"]
      [:p {:class "text-sm text-base-content/70"}
       "This is the first account - it opens the vault."]
@@ -58,8 +58,8 @@
        (views/text-field {:label "Password" :name "password" :type "password"
                           :required? true})]
       [:div {:class "mt-6"}
-       [:button {:type "submit" :class "btn btn-primary w-full"}
-        "Create account"]]]]]))
+       (views/button {:type "submit" :variant :primary :size :form}
+        "Create account")]])]))
 
 (defn sign-in-page-handler
   "Renders the sign-in page - or the sign-up card while no account exists.

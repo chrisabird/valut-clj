@@ -28,8 +28,9 @@
    (views/cell {:mono? true}
     (str (:note/created_at note)))
    (views/cell {:align :end}
-    [:a {:href (str "/app/note/" (:note/id note) "/edit")
-         :class "btn btn-ghost btn-xs"} "Edit"])))
+    (views/button {:href (str "/app/note/" (:note/id note) "/edit")
+                   :size :xs :variant :ghost}
+      "Edit"))))
 
 (defn list-page
   "Every note, newest first, with the create action at the right."

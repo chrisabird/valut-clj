@@ -130,6 +130,51 @@
           (is (re-find #"Sign in" (:body response))
               "the sign-in card is there once an account exists"))))))
 
+(deftest the-sign-in-card-is-built-from-the-library
+  "The raw card/button markup of the sign-in page went through the library.
+   The card shell keeps the same classes the raw markup drew; the heading is
+   the library card-title, kept an h1 because this page has no other h1."
+  (with-db
+    (fn [sys]
+      (let [h (handler-of sys)]
+        (create-user! (:conn sys))
+        (let [body (:body (h {:request-method :get :uri "/sign-in"}))]
+          (is (re-find #"class=\"card bg-base-100 shadow w-full max-w-sm mx-auto\"" body)
+              "the card shell is the same one the library draws")
+          (is (re-find #"class=\"card-body\"" body)
+              "the body is the library's card-body")
+          (is (re-find #"<h1 class=\"card-title justify-center\">Sign in</h1>" body)
+              "the heading is the library's centred card-title, as the page's h1")
+          (is (re-find #"<button[^>]*class=\"btn w-full btn-primary\"[^>]*>Sign in</button>" body)
+              "the submit is a library block primary button"))))))
+
+(deftest the-dashboard-card-uses-the-library
+  "The dashboard's Notes card goes through views/card: the section shell
+   carries the library's card classes, and the empty state's action is the
+   library button link. The vault module is not installed, so /dashboard is
+   the skeleton's dashboard card; with it installed the vault module owns the
+   route instead. The session must ride in the cookie the sign-in POST set:
+   a GET with no cookie is the anonymous session, which never sees this page."
+  (with-db
+    (fn [sys]
+      (module/install! [])
+      (let [h      (router/handler {:config config :db (:db sys)})
+            _      (create-user! (:conn sys))
+            signed (sign-in h)
+            body   (:body (h {:request-method :get
+                              :uri            "/dashboard"
+                              :headers        {"cookie" (set-cookie signed)}}))]
+        (is (re-find #"<title>Dashboard - Vault</title>" body)
+            "the dashboard answers the signed-in session")
+        (is (re-find #"<section class=\"card bg-base-100 shadow min-w-0\"" body)
+            "the Notes card is the library's section shell")
+        (is (re-find #"<h2 class=\"font-heading text-lg font-bold tracking-tight\">Notes</h2>" body)
+            "the card's heading is the library's")
+        (is (re-find #"No notes yet" body)
+            "the empty state is there before any note")
+        (is (re-find #"<a class=\"btn btn-primary\" href=\"/app/notes/new\">New note</a>" body)
+            "the empty state's action is a library button link")))))
+
 (deftest the-dashboard-sends-an-anonymous-visitor-to-sign-in
   (with-db
     (fn [sys]

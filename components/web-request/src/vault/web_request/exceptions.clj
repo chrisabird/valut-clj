@@ -44,12 +44,15 @@
                            :action-url   "/dashboard"}))
       (page-shell/page
        {:title title}
-       [:div {:class "card bg-base-100 shadow w-full max-w-sm mx-auto"}
-        [:div {:class "card-body items-center text-center"}
-         [:h2 {:class "card-title"} title]
+       ;; The centred card, drawn by the library, so it carries the same
+       ;; classes as every other card. The signed-out card is one bare
+       ;; column: no body padding band, which is what `flush?` holds out.
+       (views/card {:width :narrow :flush? true}
+        (views/card-body {:center? true}
+         (views/card-title {} title)
          [:p {:class "text-sm text-base-content/70"} sentence]
-         [:div {:class "card-actions mt-2"}
-          [:a {:href "/sign-in" :class "btn btn-primary"} "Sign in"]]]]))))
+         (views/card-actions {:class "mt-2"}
+          (views/button {:href "/sign-in" :variant :primary} "Sign in"))))))))
 
 (defn render-error
   "The answer to an error: the alert fragment for htmx, the error page for a

@@ -26,9 +26,7 @@
    [:div {:class "space-y-6"}
     ;; When each kind of data was last refreshed.
     [:div {:class "grid md:grid-cols-2 gap-4"}
-     [:div {:class "card bg-base-100 shadow p-5"}
-      [:h3 {:class "font-heading text-sm font-bold uppercase tracking-wide text-base-content/70 mb-3"}
-       "Last updated"]
+     (views/panel {:title "Last updated"}
       [:table {:class "table table-sm"}
        [:tbody
         (for [[label key] [["Cards and sets" "cards_imported_at"]
@@ -36,26 +34,24 @@
                            ["Scryfall bulk file" "bulk_data_updated_at"]]]
           ^{:key key}
           [:tr [:th {} label]
-           [:td {:class "font-mono text-xs"} (or (get meta key) "—")]])]]]
-     [:div {:class "card bg-base-100 shadow p-5"}
-      [:h3 {:class "font-heading text-sm font-bold uppercase tracking-wide text-base-content/70 mb-3"}
-       "Run an update"]
+           [:td {:class "font-mono text-xs"} (or (get meta key) "—")]])]])
+     (views/panel {:title "Run an update"}
       ;; Two buttons on one form, named `kind`: the no-JS submit sends the
       ;; button that was pressed, and a refused start comes back as a toast.
       [:form {:method "post" :action "/app/update" :class "flex items-center gap-3"}
-       [:button {:type "submit" :name "kind" :value "full"
-                 :class "btn btn-primary btn-sm"
-                 :disabled (boolean (and job (:running job)))}
-        "Full update"]
-       [:button {:type "submit" :name "kind" :value "prices"
-                 :class "btn btn-outline btn-sm"
-                 :disabled (boolean (and job (:running job)))}
-        "Prices only"]]
+       (views/button {:type "submit" :name "kind" :value "full"
+                      :size :sm :variant :primary
+                      :disabled (boolean (and job (:running job)))}
+         "Full update")
+       (views/button {:type "submit" :name "kind" :value "prices"
+                      :size :sm :variant :outline
+                      :disabled (boolean (and job (:running job)))}
+         "Prices only")]
       [:p {:class "text-xs text-base-content/60 mt-3"}
        [:strong "Full update"] " adds new sets and printings and refreshes every "
        "card's details and prices. " [:strong "Prices only"] " refreshes Cardmarket "
        "prices on the cards already here. Neither touches your holdings or decks, "
-       "and the app stays usable while either runs."]]]
+       "and the app stays usable while either runs."])]
 
     ;; The job's state and log, when there has been one.
     (when job
@@ -68,5 +64,6 @@
         [:span {:class "text-xs font-normal text-base-content/60 ml-2"}
          "started " (:started-at job)
          (when-let [fin (:finished-at job)] (str ", finished " fin))]]
+       ;; The log stays raw: it is a `<pre>`, not a component's business.
        [:pre {:class "font-mono text-xs bg-base-100 border border-base-300 rounded-box p-4 overflow-x-auto max-h-96 overflow-y-auto whitespace-pre-wrap"}
         (str/join "\n" (:log job))]])]))

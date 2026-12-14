@@ -45,11 +45,13 @@
    [:td {:class "text-right tabular-nums" :title (str owned-label " printings, either finish")}
     (or (:distinct-owned s) 0)]
    (when progress?
-     [:<>
-      [:td {:class "text-right tabular-nums" :title "Printings of this set in the database"}
-       (or set-total "—")]
-      [:td {}
-       (views/progress-bar (:distinct-owned s) set-total)]])
+     ;; A list, not a vector: hiccup reads a vector as one malformed element,
+     ;; so the two cells must be a sequence of forms - the same reason the
+     ;; thead's two progress headers are a list.
+     (list [:td {:class "text-right tabular-nums" :title "Printings of this set in the database"}
+            (or set-total "—")]
+           [:td {}
+            (views/progress-bar (:distinct-owned s) set-total)]))
    [:td {:class "text-right tabular-nums"} (or total-cards 0)]
    [:td {:class "text-right tabular-nums"} (or collection-cards 0)]
    [:td {:class "text-right tabular-nums"} (or playable-cards 0)]

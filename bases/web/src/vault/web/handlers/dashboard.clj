@@ -35,7 +35,8 @@
                                 (:note/title note)])
                               (views/cell {:muted? true} (str (:note/created_at note)))))
                            (take 5 notes))
-             :label   "Recent notes"})
+             :label   "Recent notes"
+             :scroll? true})
            (views/empty-state {:title        "No notes yet"
                                :description  "Write your first note."
                                :action-label "New note"

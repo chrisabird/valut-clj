@@ -31,9 +31,7 @@
    over the two valuations. Takes only the two it renders."
   [{:keys [stats set-code]}]
   [:section {:class "grid md:grid-cols-2 gap-4 mb-6"}
-   [:div {:class "card bg-base-100 shadow p-5"}
-    [:h3 {:class "font-heading text-sm font-bold uppercase tracking-wide text-base-content/70 mb-3"}
-     "Left to collect"]
+   (views/panel {:title "Left to collect"}
     (if (pos? (or (:missing stats) 0))
       [:div {:class "space-y-2"}
        (for [r (:rarities stats)]
@@ -43,10 +41,8 @@
           [:span {:class "text-xs text-base-content/70"}
            (:rarity r) [:span {:class "text-base-content/50"} " of " (:total r)]]])]
       [:p {:class "text-sm text-success"}
-       "Set complete — all " (:cards stats) " cards collected."])]
-   [:div {:class "card bg-base-100 shadow p-5"}
-    [:h3 {:class "font-heading text-sm font-bold uppercase tracking-wide text-base-content/70 mb-3"}
-     "Value"]
+       "Set complete — all " (:cards stats) " cards collected."]))
+   (views/panel {:title "Value"}
     [:div {:class "space-y-3"}
      [:div
       [:span {:class "text-xl font-bold text-success tabular-nums"} (views/eur (:owned-value stats))]
@@ -66,6 +62,9 @@
           " · " (:missing-unpriced stats) " unpriced"])]]]
     (when (pos? (or (:missing stats) 0))
       [:div {:class "mt-4"}
+       ;; A plain link, not `views/button`: the want list downloads, and the
+       ;; download attribute is the control's own - the button component
+       ;; would only pass it through.
        [:a {:href (str "/app/set/" set-code "/wants.txt")
             :class "btn btn-sm btn-outline"
             :download true}
@@ -73,7 +72,25 @@
        [:span {:class "text-xs text-base-content/60 ml-2"}
         (:missing stats) " cards · Cardmarket import format"]])
     [:p {:class "text-xs text-base-content/60 mt-3"}
-     "One copy per card. Owned counts a card once you hold a collection copy in either finish, priced as foil if you have one; still to collect uses the regular price."]]])
+     "One copy per card. Owned counts a card once you hold a collection copy in either finish, priced as foil if you have one; still to collect uses the regular price."])])
+
+(defn- filter-label
+  "One filter row's leading word. `title` explains a row the words alone do
+   not - the useful ranking is the one that needs it."
+  [label title]
+  [:span {:class "text-xs uppercase tracking-wide text-base-content/60 w-28"
+          :title title}
+   label])
+
+(defn- choice-row
+  "One filter axis as a joined row of choices: the leading word, then each
+   choice with the count clicking it would show, as the library's `join`.
+   `items` are the library's join items - `{:label :href :count :active?}` -
+   so each caller says what a choice links to and this draws the row."
+  [label title items]
+  [:div {:class "flex items-center gap-3 flex-wrap"}
+   (filter-label label title)
+   (views/join (map (fn [item] (assoc item :size :xs)) items))])
 
 (defn- filter-row
   "One axis's three choices, each with the count clicking it would show.
@@ -82,36 +99,31 @@
    current choice and the chip counts the same way as everywhere else on the
    page."
   [label axis counts link-params set-code]
-  [:div {:class "flex items-center gap-3 flex-wrap"}
-   [:span {:class "text-xs uppercase tracking-wide text-base-content/60 w-28"} label]
-   [:div {:class "join"}
+  (choice-row label nil
     (for [[key choice] [["all" "All"] ["owned" "Owned"] ["missing" "Missing"]]]
-      [:a {:key choice
-           :href (set-url set-code link-params {axis key})
-           :class (str "join-item btn btn-xs "
-                       (when (= key (axis link-params)) "btn-active"))}
-       choice " " [:span {:class "text-base-content/60 ml-1"} (get (axis counts) key 0)]])]])
+      {:label choice
+       :href (set-url set-code link-params {axis key})
+       :count (get (axis counts) key 0)
+       :active? (= key (axis link-params))})))
 
 (defn- useful-row
   "The third, independent filter: off plus the three cutoffs, one control.
-   Takes the map it was always written for; `set-page` builds it below."
+   Takes the map it was always written for; `set-page` builds it below. Its
+   choices are not one axis - 'All' drops the filter entirely, the cutoffs
+   carry it - so each choice's link is built here."
   [{:keys [link-params useful-on top useful-counts useful-fractions set-code]}]
   (let [off (dissoc link-params :useful)]
-    [:div {:class "flex items-center gap-3 flex-wrap"}
-     [:span {:class "text-xs uppercase tracking-wide text-base-content/60 w-28"
-             :title "Cards ranking near the top of their own rarity within this set"}
-      "Useful"]
-     [:div {:class "join"}
-      [:a {:key "all"
-           :href (set-url set-code off {})
-           :class (str "join-item btn btn-xs " (when-not useful-on "btn-active"))}
-       "All " [:span {:class "text-base-content/60 ml-1"} (get useful-counts "all" 0)]]
-      (for [[key frac] (sort-by (fn [[k _]] k) useful-fractions)]
-        [:a {:key key
-             :href (set-url set-code off {:top key :useful "1"})
-             :class (str "join-item btn btn-xs " (when (and useful-on (= top key)) "btn-active"))}
-         "Top " (Math/round (* 100 frac)) "% "
-         [:span {:class "text-base-content/60 ml-1"} (get useful-counts key 0)]])]]))
+    (choice-row "Useful" "Cards ranking near the top of their own rarity within this set"
+      (concat
+       [{:label "All"
+         :href (set-url set-code off {})
+         :count (get useful-counts "all" 0)
+         :active? (not useful-on)}]
+       (for [[key frac] (sort-by (fn [[k _]] k) useful-fractions)]
+         {:label (str "Top " (Math/round (* 100 frac)) "%")
+          :href (set-url set-code off {:top key :useful "1"})
+          :count (get useful-counts key 0)
+          :active? (and useful-on (= top key))})))))
 
 (defn- baselines-note
   "What the useful filter did, per rarity. A quantile always returns its
@@ -142,6 +154,8 @@
     :user user
     :active-path (str "/app/set/" set-code)}
    [:div
+    ;; The heading carries the set's icon beside its name, which is why it is
+    ;; not a `page-header`: the icon has no home in that component.
     [:h1 {:class "font-heading text-2xl font-bold tracking-tight mb-4"}
      (set-icon set-info)
      (or (:name set-info) (str/upper-case set-code))
@@ -171,9 +185,11 @@
     (when (> pages 1)
       [:div {:class "flex items-center justify-center gap-4 mt-4"}
        (when (> page 1)
-         [:a {:href (set-url set-code link-params {:page (dec page)})
-              :class "btn btn-sm btn-ghost"} "‹ Prev"])
+         (views/button {:href (set-url set-code link-params {:page (dec page)})
+                        :size :sm :variant :ghost}
+           "‹ Prev"))
        [:span {:class "text-sm text-base-content/70"} page " / " pages]
        (when (< page pages)
-         [:a {:href (set-url set-code link-params {:page (inc page)})
-              :class "btn btn-sm btn-ghost"} "Next ›"])])]))
+         (views/button {:href (set-url set-code link-params {:page (inc page)})
+                        :size :sm :variant :ghost}
+           "Next ›"))])]))
