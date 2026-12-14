@@ -63,12 +63,39 @@
       (is (re-find #"name=\"q\"" html)
           "and carries the term under the name the search route reads"))))
 
-(deftest the-navbar-carries-the-update-menu
-  (testing "the top bar's menu leads to the Scryfall update screen"
+(deftest the-navbar-user-menu-holds-email-card-data-and-sign-out
+  (testing "the menu is the account's: the email as a header, the link to the
+            Scryfall update screen, and the sign-out form"
     (let [html (page {:title "Dashboard"
                       :user {:email "demo@vault.test"}})]
-      (is (re-find #"href=\"/app/update\"" html)
-          "the menu links to the update screen"))))
+      (is (re-find #"menu-title" html)
+          "the email sits in the menu as a title, not a link")
+      (is (re-find #"<a [^>]*href=\"/app/update\"[^>]*>Card Data</a>" html)
+          "the menu links to the update screen, labelled Card Data")
+      (is (re-find #"<form [^>]*action=\"/sign-out\"[^>]*>" html)
+          "the sign-out form posts to the sign-out route")
+      (is (re-find #"<button [^>]*type=\"submit\"[^>]*>Log out</button>" html)
+          "and carries the Log out button"))))
+
+(deftest the-user-menu-is-triggered-by-an-initial-avatar
+  (testing "the summary is a round avatar carrying the user's initial"
+    (let [html (page {:title "Dashboard"
+                      :user {:name "Ada" :email "ada@vault.test"}})]
+      (is (re-find #"<summary [^>]*class=\"[^\"]*btn-circle[^\"]*\"[^>]*>" html)
+          "the summary is a circle button")
+      (is (re-find #"<div [^>]*class=\"avatar\"[^>]*>" html)
+          "wrapped as a DaisyUI avatar")
+      (is (re-find #"<div [^>]*class=\"[^\"]*w-10 rounded-full bg-primary text-primary-content[^\"]*\"[^>]*>A</div>" html)
+          "the circle carries the initial of the name")
+      (is (re-find #"<summary [^>]*aria-label=\"ada@vault.test\"[^>]*>" html)
+          "named accessibly with the user's email"))))
+
+(deftest the-avatar-initial-falls-back-to-the-email
+  (testing "with no name, the initial is the email's first letter"
+    (let [html (page {:title "Dashboard"
+                      :user {:email "demo@vault.test"}})]
+      (is (re-find #">D</div>" html)
+          "the circle carries the email's initial"))))
 
 (deftest the-navbar-menu-opens-without-javascript
   (testing "the summary needs a <details> parent, or it opens nothing"

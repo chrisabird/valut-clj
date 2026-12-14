@@ -58,7 +58,8 @@
 
 (defn dropdown-menu
   "DaisyUI's dropdown as a `<details>`/`<summary>` pair, opening with no
-   JavaScript."
+   JavaScript. `:avatar` draws the summary as a circular avatar carrying
+   the given initial instead of text; `:label` is its accessible name."
   [opts & content]
   (apply views-navigation/dropdown-menu opts content))
 

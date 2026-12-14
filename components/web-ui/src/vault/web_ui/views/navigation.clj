@@ -39,16 +39,23 @@
 
 (defn dropdown-menu
   "DaisyUI's dropdown, as a `<details>`/`<summary>` pair so it opens with no
-   JavaScript: `:label` is the summary's text (drawn as a ghost button),
-   `:items` are `{:label :href}` or `[label href]` pairs. `:align` `:start`
-   opens the menu to the summary's left. `content` replaces `:items` when
-   given."
-  [{:keys [label items align]} & content]
+   JavaScript: `:label` is the summary's accessible name and, when the
+   summary is not an avatar, its text (drawn as a ghost button), `:items`
+   are `{:label :href}` or `[label href]` pairs. `:align` `:start` opens
+   the menu to the summary's left. `:avatar` is the avatar's initial - the
+   summary is drawn as a circular avatar carrying it instead of text.
+   `content` replaces `:items` when given."
+  [{:keys [label items align avatar]} & content]
   [:div {:class (str "dropdown " (if (= :start align) "dropdown-start" "dropdown-end"))}
    [:details
-    [:summary {:class "btn btn-ghost btn-sm"
+    [:summary {:class (if avatar "btn btn-ghost btn-circle h-10 w-10 p-0"
+                          "btn btn-ghost btn-sm")
                :aria-label label}
-     label]
+     (if avatar
+       [:div {:class "avatar"}
+        [:div {:class "w-10 rounded-full bg-primary text-primary-content flex items-center justify-center font-medium"}
+         avatar]]
+       label)]
     [:ul {:tabindex "0"
           :class "dropdown-content menu menu-sm bg-base-100 shadow w-56 rounded-box"}
      ;; The custom content goes straight in as the ul's children. No fragment

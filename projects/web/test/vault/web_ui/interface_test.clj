@@ -335,6 +335,20 @@
       (is (re-find #"dropdown-content menu menu-sm bg-base-100 shadow w-56 rounded-box" v))
       (is (re-find #"href=\"/app/update\"" v)))))
 
+(deftest a-dropdown-menu-avatar-summary-is-a-circle
+  (testing "the :avatar opt draws the summary as a circle carrying the
+            initial, named by the label"
+    (let [v (html (views/dropdown-menu {:label "ada@vault.test"
+                                        :avatar "A"}))]
+      (is (re-find #"<summary [^>]*class=\"[^\"]*btn-circle[^\"]*\"[^>]*>" v)
+          "the summary is a circle button, not the text-sized one")
+      (is (re-find #"<div [^>]*class=\"avatar\"[^>]*>" v)
+          "wrapped as a DaisyUI avatar")
+      (is (re-find #"<div [^>]*class=\"[^\"]*w-10 rounded-full bg-primary text-primary-content[^\"]*\"[^>]*>A</div>" v)
+          "the circle carries the initial")
+      (is (re-find #"<summary [^>]*aria-label=\"ada@vault.test\"[^>]*>" v)
+          "the summary keeps its accessible name"))))
+
 (deftest a-menu-is-a-list-of-links
   (let [v (html (views/menu {:items [{:label "a" :href "/a"} {:label "b" :href "/b"}]
                              :size :sm}))]

@@ -3,7 +3,8 @@
    a `page` with content inside it; the signed-out pages sit in a centred
    card instead. The nav rows are the shell's own plus each installed
    module's, so the shell requires `vault.module` and no module."
-  (:require [hiccup2.core :as h]
+  (:require [clojure.string :as str]
+            [hiccup2.core :as h]
             [vault.module.interface :as module]
             [vault.web_ui.interface :as views]))
 
@@ -72,25 +73,40 @@
     (for [row module-nav]
       (nav-row (assoc row :active? (active? (:href row) active-path))))]])
 
+(defn- user-initial
+  "The initial the avatar circle carries: the first letter of the user's
+   name, or of the email when there is no name."
+  [user]
+  (let [s (or (not-empty (:name user)) (not-empty (:email user)))]
+    (if s (str/upper-case (subs s 0 1)) "?")))
+
 (defn- navbar
   "The top bar, in DaisyUI's navbar shape: `navbar-start` carries the brand,
    `navbar-center` the search box that submits to the search screen, and
-   `navbar-end` the account menu and the signed-in user's email. The search
-   box is the way into the search screen from any page; it is a plain GET
-   form, so it works with no JavaScript. The menu is DaisyUI's dropdown -
-   a `<details>`/`<summary>` pair, so it opens with no JavaScript either."
+   `navbar-end` the user's account menu - a dropdown whose summary is a
+   circular avatar carrying the user's initial. The menu holds the user's
+   email as a header, the link to the Scryfall update screen, and the
+   sign-out form. The search box is the way into the search screen from any
+   page; it is a plain GET form, so it works with no JavaScript. The menu
+   is DaisyUI's dropdown - a `<details>`/`<summary>` pair, so it opens with
+   no JavaScript either, and the sign-out is a plain POST form, so it signs
+   out without JavaScript too."
   [user]
-  [:div {:class "navbar bg-base-100 shadow-sm px-6 gap-3"}
-   [:div {:class "navbar-start"}
-    (brand-mark)]
-   [:div {:class "navbar-center w-full max-w-xs"}
-    [:form {:method "get" :action "/app/search" :role "search" :class "w-full"}
-     [:input {:type "search" :name "q" :placeholder "Search cards…"
-              :class "input input-sm w-full"}]]]
-   [:div {:class "navbar-end gap-3"}
-    (views/dropdown-menu {:label "Menu"
-                          :items [{:label "Update from Scryfall" :href "/app/update"}]})
-    [:span {:class "text-sm text-base-content/70"} (:email user)]]])
+  (let [email (:email user)
+        initial (user-initial user)
+        menu-items (list [:li [:div {:class "menu-title px-4 py-2"} [:span {:class "text-xs text-base-content/60"} email]]]
+                         [:li [:a {:href "/app/update"} "Card Data"]]
+                         [:li {:class "mt-2 border-t border-base-300 pt-2"} [:form {:method "post" :action "/sign-out"} [:button {:type "submit" :class "btn btn-ghost btn-sm w-full justify-start"} "Log out"]]])]
+    [:div {:class "navbar bg-base-100 shadow-sm px-6 gap-3"}
+     [:div {:class "navbar-start"}
+      (brand-mark)]
+     [:div {:class "navbar-center w-full max-w-xs"}
+      [:form {:method "get" :action "/app/search" :role "search" :class "w-full"}
+       [:input {:type "search" :name "q" :placeholder "Search cards…"
+                :class "input input-sm w-full"}]]]
+     [:div {:class "navbar-end gap-3"}
+      (views/dropdown-menu {:label email :avatar initial}
+       menu-items)]]))
 
 (defn- toast-slot
   "The toast slot: empty on a plain page, holding a success toast when the
