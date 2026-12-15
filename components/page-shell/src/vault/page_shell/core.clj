@@ -130,9 +130,11 @@
   "Base HTML layout. Opts: `:title`, `:user` (the session user map),
    `:active-path` (the current URI, which marks the nav row), `:toast` (a
    message the page opens with, rendered into the toast slot as an
-   out-of-band swap), and `:head` (extra elements for `<head>` - a meta
-   refresh while a background job runs, say). `content` is the screen,
-   inside `<main>`."
+   out-of-band swap), and `:head` (a collection of maps, each one element
+   for `<head>`: a `{:kind :refresh}` asks for the meta refresh - its
+   `:seconds` the interval, 3 when it is not there - which is what a
+   screen polling a background job needs). `content` is the screen,
+   inside `<main>."
   [{:keys [title user active-path toast head]} & content]
   ;; The doctype is written by hand. Hiccup 2 has no doctype of its own - its
   ;; `:mode` only decides how a tag is rendered - and a page without one runs in
@@ -156,9 +158,18 @@
       [:script {:src (static-href "/vendor/htmx/htmx.min.js") :defer true}]
       ;; Alpine
       [:script {:src (static-href "/vendor/alpinejs/cdn.min.js") :defer true}]
-      ;; The screen's own head elements, when it has any, spliced in as
-      ;; siblings rather than nested.
-      (concat head)]
+      ;; The screen's own head elements, spliced in as siblings rather than
+      ;; nested. The splice has to be literal: hiccup 2 compiles a content
+      ;; position whose value is not a literal vector to `(render-html value)`,
+      ;; and `render-html` escapes any object to its string - so a vector
+      ;; bound to a local, however the binding was made, renders as its
+      ;; printed form, `meta{:http-equiv ...}`, rather than as markup. A
+      ;; literal element vector compiles to markup directly, so the head
+      ;; elements are written out here, one per kind of element the screen
+      ;; can ask for: a meta refresh while a background job runs, the
+      ;; update screen's only head element today.
+      (when (some #{:refresh} (map :kind head))
+        [:meta {:http-equiv "refresh" :content (str (or (some :seconds head) 3))}])]
      [:body {:class "min-h-screen bg-base-200"}
       ;; The card table's behaviour: hover previews and tick-to-own, plus the
       ;; preview popover it positions. Deferred so the DOM is ready; the

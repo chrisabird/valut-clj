@@ -9,13 +9,14 @@
    The views are pure functions of plain maps, so they are called directly -
    no router, no database. A hiccup vector is rendered with `h/html`, the same
    way a handler renders it."
-  (:require [clojure.test :refer [deftest is]]
+  (:require [clojure.test :refer [deftest is testing]]
             [hiccup2.core :as h]
             [vault.module.interface :as module]
             [vault.vault-web.views.card :as card-views]
             [vault.vault-web.views.cards :as cards-views]
             [vault.vault-web.views.decks :as decks-views]
-            [vault.vault-web.views.set-detail :as set-detail-views]))
+            [vault.vault-web.views.set-detail :as set-detail-views]
+            [vault.vault-web.views.update :as update-views]))
 
 (module/install! [])
 
@@ -115,6 +116,32 @@
     (is (re-find #"btn-active" v) "a current choice is marked")
     (is (re-find #">3<" v) "the owned count is drawn")
     (is (re-find #"Top 5%" v) "the useful cutoffs are offered")))
+
+;; ── the update screen ────────────────────────────────────────
+
+(def ^:private update-page-args
+  {:user {:email "ada@vault.test"}
+   :job  {:kind "full" :label "Full update" :running true :ok nil
+          :started-at "2026-12-15T10:00:00Z" :finished-at nil
+          :log ["10:00:00 started"]}
+   :meta {}
+   :toast nil})
+
+(deftest the-update-screen-polls-a-running-job-with-a-meta-refresh
+  (testing "The refresh must land in the head as a real element. A hiccup
+            vector handed to a non-literal content position is escaped by
+            hiccup 2's render-html to its printed form, which is how the
+            page once displayed the literal text `meta{:http-equiv ...}`")
+  (let [v (html (update-views/update-page update-page-args))
+        head (re-find #"<head>.*?</head>" v)]
+    (is (re-find #"<meta [^>]*refresh[^>]*>" head)
+        "the running job asks the page to refresh")
+    (is (not (re-find #"meta\{" v))
+        "no hiccup vector leaks onto the page as printed text"))
+  (let [v (html (update-views/update-page (update update-page-args :job assoc :running false :ok true)))
+        head (re-find #"<head>.*?</head>" v)]
+    (is (not (re-find #"refresh" head))
+        "a finished job does not poll, so the head carries no refresh")))
 
 ;; ── the deck page ────────────────────────────────────────────
 

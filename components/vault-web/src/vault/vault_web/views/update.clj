@@ -19,8 +19,11 @@
     :user user
     :active-path "/app/update"
     :toast toast
+    ;; The screen's own head element, when the job is running: a refresh
+    ;; every 3 seconds. `:head` names the element, it does not build it -
+    ;; the page shell writes it out literally, see `vault.page-shell.core`.
     :head (when (and job (:running job))
-            [:meta {:http-equiv "refresh" :content "3"}])}
+            [{:kind :refresh :seconds 3}])}
    (views/page-header {:title    "Update from Scryfall"
                        :subtitle "Keep the database's cards and prices current."})
    [:div {:class "space-y-6"}

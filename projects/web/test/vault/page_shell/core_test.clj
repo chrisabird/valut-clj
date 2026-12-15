@@ -138,6 +138,25 @@
     (is (re-find #"Note saved\." html)
         "the message is in the slot the fragment swaps into")))
 
+(deftest the-head-refresh-renders-as-a-meta-element
+  (testing ":head names elements; the shell must write them as literal
+            markup, never as the vector's printed form - a vector in a
+            non-literal content position renders through render-html,
+            which escapes it to its str, leaking `meta{:http-equiv ...}`
+            as page text")
+    (let [html (page {:title "Update"
+                      :head [{:kind :refresh :seconds 3}]})]
+      (is (re-find #"(http-equiv|content)=.refresh.|(http-equiv|content)=.3." html)
+          "the refresh is a real meta element, whichever attribute order")
+      (is (not (re-find #"meta\{" html))
+          "the vector is not rendered as its printed form")))
+  (let [html (page {:title "Update" :head [{:kind :refresh}]})]
+    (is (re-find #"content=.3." html)
+        "the interval falls back to 3 when none is named"))
+  (let [html (page {:title "Update"})]
+    (is (not (re-find #"refresh" html))
+        "a page with no :head carries no refresh meta"))
+
 (deftest a-page-without-a-toast-has-an-empty-slot
   (let [html (page {:title "x"})]
     (is (re-find #"id=\"toast-slot\"" html)
