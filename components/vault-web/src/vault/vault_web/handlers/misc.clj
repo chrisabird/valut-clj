@@ -112,11 +112,13 @@
          :stamps (:stamps report)})))))
 
 (defn start-update-handler
-  "Start an update from the posted kind. A refusal - an unknown kind, or one
-   already running - comes back as a flash on the update page."
-  [_db]
+  "Start an update from the posted kind, on the app's own datasource - the
+   pool every other write goes through, which the update job imports into.
+   A refusal - an unknown kind, or one already running - comes back as a
+   flash on the update page."
+  [db]
   (fn [request]
-    (let [error (updater/start (web-request/first-value (:form-params request) "kind"))]
+    (let [error (updater/start db (web-request/first-value (:form-params request) "kind"))]
       (resp/redirect (if error
                        "/app/update?saved=refused"
                        "/app/update")))))

@@ -27,7 +27,10 @@
             [vault.module.interface :as module]
             [vault.notes-web.interface :as notes-web]
             [vault.vault-web.interface :as vault-web]
-            [vault.web.router :as router]))
+            [vault.vault-web.updater :as updater]
+            [vault.scryfall.components.import :as scryfall-import]
+            [vault.web.router :as router])
+  (:import [java.util.zip GZIPOutputStream]))
 
 (def ^:private config
   {:port    0
@@ -601,6 +604,122 @@
         ;; Refused with a flash on the update page, not a crash.
         (is (= 302 (:status r)))
         (is (= "/app/update?saved=refused" (get-in r [:headers "Location"])))))))
+
+(defn- scryfy-fixture-bytes
+  "One gzipped JSONL bulk file holding one plain card, the shape of a real
+   bulk file, built in memory."
+  []
+  (let [card   {:id               "c1"
+                :name             "Lightning Bolt"
+                :set              "lea"
+                :collector_number "161"
+                :lang             "en"
+                :games            ["paper"]
+                :finishes         ["nonfoil"]
+                :rarity           "common"
+                :type_line        "Instant"
+                :colors           ["R"]
+                :released_at      "1993-07-01"
+                :prices           {:eur "10.0"}}
+        out    (java.io.ByteArrayOutputStream.)]
+    (with-open [gz (GZIPOutputStream. out)]
+      (.write gz (.getBytes (str (json/generate-string card) "\n") "UTF-8")))
+    (.toByteArray out)))
+
+(defn- scryfy-fixture-server
+  "A tiny local HTTP server holding the one-card fixture file, so the
+   pipeline's own opener - which refetches the bulk URI itself - never
+   touches the network. Returns [server base-url], with `base-url` the
+   server's root; `stop!` shuts it down."
+  [bytes]
+  (let [server (com.sun.net.httpserver.HttpServer/create (java.net.InetSocketAddress. "127.0.0.1" 0) 0)
+        _      (.createContext server "/"
+                 (reify com.sun.net.httpserver.HttpHandler
+                   (handle [_ exchange]
+                     (.sendResponseHeaders exchange 200 (alength bytes))
+                     (with-open [os (.getResponseBody exchange)]
+                       (.write os bytes)))))
+        _      (.start server)]
+    [server (str "http://127.0.0.1:" (.getPort (.getAddress server)))]))
+
+(defn- scryfy-http-get
+  "The `http-get` responder's stand-in: the bulk-data index offering the
+   fixture file on the local server, the /sets endpoint answering one set.
+   Never the network for the JSON; the bulk file itself is fetched by the
+   pipeline from the local server above."
+  [url fixture-base]
+  (cond
+    (= "https://api.scryfall.com/sets" url)
+    {:status 200
+     :body   (json/generate-string
+              {:data     [{:code "lea" :name "Alpha" :card_count 302
+                           :set_type "core" :released_at "1993-08-05"}]
+               :has_more false})}
+
+    :else
+    {:status 200
+     :body   (json/generate-string
+              {:data     [{:type               "default_cards"
+                           :jsonl_download_uri (str fixture-base "/bulk.jsonl.gz")
+                           :updated_at         "2026-12-06T00:00:00+00:00"}]
+               :has_more false})}))
+
+(deftest starting-an-update-kicks-the-job-off-on-the-apps-datasource
+  "The full-update button's end-to-end promise, and the regression this pins:
+   a known kind redirects to /app/update with no `saved=refused` - a start
+   that took - and the job the POST kicked off runs against the datasource
+   the route was built with, finishing successfully and stamping the meta
+   timestamps it updates. The network seams are stubbed; the pipeline, the
+   job thread and the database are the real ones.
+
+   Two bugs lived behind this promise before it was pinned: the updater ran
+   `refresh!` with no `:ds` (so every job died on the first batch writing to
+   nil, the failure text rendered in the job's log - the 'JSON dump' the
+   button showed), and `start` answered the started Thread instead of nil,
+   so even a successful start redirected as refused."
+  (with-db
+    (fn [{:keys [db conn]}]
+      ;; The HTTP responder is stubbed for the whole test: the job runs on a
+      ;; daemon thread, so it reads the stub while the POST and the wait
+      ;; below run - the stub must be in place for all of it. The pipeline
+      ;; (`refresh!` itself) and the database are still the real ones; the
+      ;; job calls `refresh!` with no seam options of its own, so the stub
+      ;; replaces the responder the pipeline defaults to.
+      (let [[server fixture-base] (scryfy-fixture-server (scryfy-fixture-bytes))
+            stubbed-get           (fn [url] (scryfy-http-get url fixture-base))
+            original-get          @#'scryfall-import/http-get]
+        (try
+          ;; The job thread dereferences the responder's root
+          ;; binding, so the swap has to be at the root: with-redefs
+          ;; binds thread-locally and the job would never see it.
+          (alter-var-root (var scryfall-import/http-get) (constantly stubbed-get))
+          (let [h (handler-of {:db db :config config})
+                s (session-of h conn)
+                r (post-with-session h s "/app/update" {"kind" "full"})]
+            ;; A start that took: the update page, no refusal.
+            (is (= 302 (:status r)))
+            (is (= "/app/update" (get-in r [:headers "Location"]))
+                "a known kind starts, it is not refused like an unknown one")
+            ;; Wait for the job thread to finish.
+            (let [deadline (+ (System/currentTimeMillis) 30000)]
+              (loop []
+                (when (and (:running (updater/status))
+                           (< (System/currentTimeMillis) deadline))
+                  (Thread/sleep 100)
+                  (recur))))
+            (let [job (updater/status)]
+              (is (= "full" (:kind job)) "the job the POST started ran")
+              (is (false? (:running job)) "the job finished, it is not stuck")
+              (is (true? (:ok job))
+                  (str "the job succeeded - the regression's failure text was: "
+                       (pr-str (:log job))))
+              (is (some? (db-vault/get-meta conn "prices_updated_at"))
+                  "the job wrote through the datasource the route was built with")
+              (is (some? (db-vault/get-meta conn "bulk_data_updated_at"))
+                  "the bulk timestamp is stamped too")))
+          (finally
+            (alter-var-root (var scryfall-import/http-get) (constantly original-get))
+            (.stop server 0)))))))
 
 (deftest legacy-screen-renders-check-and-migrate
   (with-db

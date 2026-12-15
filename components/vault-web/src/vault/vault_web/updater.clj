@@ -61,13 +61,18 @@
                    j)))))
 
 (defn- run-update!
-  [kind]
+  "Run one job on the app's datasource. `ds` is the datasource the handler
+   was built with - the same pool every screen writes through - because
+   `refresh!` has no database of its own to find: without `:ds` it writes to
+   nil and the job fails on the first batch."
+  [ds kind]
   (let [ok (try
              ;; Never bulk mode here: the app keeps serving saves during the
              ;; import, and an unsynced journal could cost the collection,
              ;; not just the cards.
-             (scryfall/refresh! {:prices-only? (= kind "prices")
-                                 :log          log!})
+             (scryfall/refresh! {:ds             ds
+                                 :prices-only?   (= kind "prices")
+                                 :log            log!})
              true
              (catch Exception e
                ;; Shown to the user, not swallowed: the type and the message
@@ -78,11 +83,12 @@
            :finished-at (locking iso-format (now-iso)))))
 
 (defn start
-  "Start an update, returning a message when one cannot be started: an
-   unknown kind, or one already running. The lock is held only long enough
-   to claim the job, so a refused start cannot race a running one into two
-   threads."
-  [kind]
+  "Start an update on `ds` - the app's datasource, the pool the handler
+   writes through - from the posted kind, returning a message when one
+   cannot be started: an unknown kind, or one already running. The lock is
+   held only long enough to claim the job, so a refused start cannot race a
+   running one into two threads."
+  [ds kind]
   (let [label (get kinds kind)]
     (if (nil? label)
       (str "Unknown update type " (pr-str kind) ".")
@@ -100,7 +106,10 @@
                          :log         []})
             ;; The daemon thread dies with the JVM, as the original's does.
             ;; A Clojure fn implements java.lang.Runnable, so it goes straight
-            ;; to the Thread constructor.
-            (doto (Thread. ^Runnable (fn [] (run-update! kind)) "scryfall-update")
+            ;; to the Thread constructor. The form ends in nil on purpose:
+            ;; `doto` answers the Thread itself, and a truthy return here
+            ;; would read as a refusal to the caller - nil means started.
+            (doto (Thread. ^Runnable (fn [] (run-update! ds kind)) "scryfall-update")
               (.setDaemon true)
-              (.start))))))))
+              (.start))
+            nil))))))
