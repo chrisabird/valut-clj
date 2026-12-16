@@ -585,19 +585,73 @@
   "The cap on a name search's result page."
   200)
 
+(defn- search-where
+  "The name clause plus the search page's filters, as [where-sql params].
+
+   Every entry of `filters` is optional: nil or empty contributes no clause,
+   so an absent filter widens the search rather than breaking it. The name
+   clause and its parameter order are the ones the unfiltered search has
+   always used; the filter clauses append after it, one bound parameter per
+   selected colour, so the search page and the old callers run the same
+   query with extra WHEREs."
+  [term filters]
+  (let [{:keys [set-code type colors rarity]
+         :or   {colors []}} filters
+        color-clauses (mapv (fn [_] "AND c.colors LIKE '%' || ? || '%'") colors)]
+    [(str " WHERE c.name LIKE ? COLLATE NOCASE "
+          (when set-code "AND c.set_code = ? ")
+          (when type "AND COALESCE(c.type_line, '') LIKE ? COLLATE NOCASE ")
+          (when (seq color-clauses) (str/join " " color-clauses))
+          (when rarity "AND c.rarity = ? "))
+     (into [(str "%" term "%")]
+           (concat (when set-code [set-code])
+                   (when type [(str type "%")])
+                   colors
+                   (when rarity [rarity])))]))
+
+(defn- search-limit-clause
+  "The LIMIT/OFFSET tail for a filters map: `limit` rows from `offset`, with
+   the no-limit default (-1) SQLite treats as 'all rows'. The count query
+   never calls this -- its answer is the total the filters match."
+  [filters]
+  (let [{:keys [limit offset]} filters]
+    [" LIMIT ? OFFSET ?" [(or limit -1) (or offset 0)]]))
+
 (defn search-cards
-  "Name search. Exact matches first, then prefix, then substring."
-  ([ds term] (search-cards ds term search-limit))
-  ([ds term limit]
-   (select-rows ds
-               (str card-select-sql
-                    " WHERE c.name LIKE ? COLLATE NOCASE
-                      ORDER BY CASE WHEN c.name = ? COLLATE NOCASE THEN 0
+  "Name search. Exact matches first, then prefix, then substring.
+
+   `filters` is the search page's map {:set-code :type :colors :rarity
+   :limit :offset}; the one- and two-argument arities are the pre-filter
+   search, kept for the callers that do not filter yet."
+  ([ds term] (search-cards ds term nil))
+  ([ds term filters]
+   (let [[where-sql params] (search-where term filters)
+         [limit-sql limit-params] (search-limit-clause filters)]
+     (select-rows ds
+                 (str card-select-sql where-sql
+                      " ORDER BY CASE WHEN c.name = ? COLLATE NOCASE THEN 0
                                     WHEN c.name LIKE ? COLLATE NOCASE THEN 1
                                     ELSE 2 END,
-                           c.name, c.released_at DESC
-                      LIMIT ?")
-               [(str "%" term "%") term (str term "%") limit])))
+                           c.name, c.released_at DESC"
+                      limit-sql)
+                 ;; Placeholder order across the whole statement: the WHERE's
+                 ;; name and filter params, then the two ORDER BY name params,
+                 ;; then the LIMIT/OFFSET tail.
+                 (into (into params [term (str "%" term "%")])
+                       limit-params)))))
+
+(defn count-search-cards
+  "How many rows the same filters show, for the pagination footer: the
+   search-cards WHERE and no ORDER BY or LIMIT, so the count is the total
+   the page's filters match rather than the size of one slice."
+  [ds term filters]
+  (let [[where-sql params] (search-where term filters)]
+    (:count (select-one ds
+                       (str "SELECT COUNT(*) AS count FROM cards c"
+                            " LEFT JOIN sets s ON s.code = c.set_code"
+                            " LEFT JOIN holdings h ON h.card_id = c.id"
+                            where-sql)
+                       params))))
 
 ;; ---- C12: card lookup -----------------------------------------------------------------------------
 

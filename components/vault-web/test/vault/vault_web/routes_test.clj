@@ -26,6 +26,7 @@
             [vault.db.vault :as db-vault]
             [vault.module.interface :as module]
             [vault.notes-web.interface :as notes-web]
+            [vault.vault-web.handlers.screens :as screens]
             [vault.vault-web.interface :as vault-web]
             [vault.vault-web.updater :as updater]
             [vault.scryfall.components.import :as scryfall-import]
@@ -189,6 +190,42 @@
                         :headers        {"cookie" (:cookie s)}})]
               (is (= 200 (:status r)) (str uri " answered " (:status r)))
               (is (re-find #"<!DOCTYPE html>" (:body r)) (str uri " is a page")))))))))
+
+(deftest search-handler-filters-test
+  ;; The search screen's filter parsing lives in a pure helper that
+  ;; task 007's search-handler calls, so the rules below are pinned without
+  ;; a request or a database. `pages` is the total page count the handler
+  ;; derives from the count query and vocab/search-page-size; the helper
+  ;; clamps :page into [1 pages], so a URL can never ask for a page past
+  ;; the last one.
+  (testing "the worked example: bogus rarity drops, colours normalise, page clamps"
+    (is (= {:set-code nil :type nil :colors ["G" "U"] :rarity nil :page 1}
+           (screens/search-filters-of {"q" "light" "colors" "g,u"
+                                       "rarity" "bogus" "page" "99"} 1))))
+  (testing "colors: comma-split, upper-case, WUBRG only, deduped, trimmed"
+    (is (= ["G" "W"]
+           (:colors (screens/search-filters-of {"colors" "g, g ,x,W,g"} 1))
+           ) "invalid letters drop, duplicates collapse, first-seen order")
+    (is (= [] (:colors (screens/search-filters-of {"colors" ""} 1))))
+    (is (= [] (:colors (screens/search-filters-of {} 1)))))
+  (testing "rarity: validated against the vocabulary, else any"
+    (is (= "rare" (:rarity (screens/search-filters-of {"rarity" "rare"} 1))))
+    (is (nil? (:rarity (screens/search-filters-of {"rarity" "bogus"} 1))))
+    (is (nil? (:rarity (screens/search-filters-of {} 1)))))
+  (testing "set and type: trimmed, blank means absent"
+    (is (= {:set-code "lea" :type "creature"}
+           (select-keys (screens/search-filters-of {"set" "  lea  "
+                                                    "type" " creature "} 1)
+                        [:set-code :type])))
+    (is (nil? (:set-code (screens/search-filters-of {"set" "   " "type" ""} 1))))
+    (is (nil? (:type (screens/search-filters-of {"set" "   " "type" ""} 1)))))
+  (testing "page: parse-int default 1, clamped into [1 pages]"
+    (is (= 1 (:page (screens/search-filters-of {} 5))))
+    (is (= 1 (:page (screens/search-filters-of {"page" "abc"} 5))))
+    (is (= 1 (:page (screens/search-filters-of {"page" "0"} 5))))
+    (is (= 1 (:page (screens/search-filters-of {"page" "-3"} 5))))
+    (is (= 2 (:page (screens/search-filters-of {"page" "2"} 5))))
+    (is (= 3 (:page (screens/search-filters-of {"page" "99"} 3))))))
 
 (deftest unknown-paths-under-app-are-404
   (with-db

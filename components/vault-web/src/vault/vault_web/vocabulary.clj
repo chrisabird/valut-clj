@@ -52,3 +52,11 @@
    layer's own default; this is the screen's copy of the same rule, and the
    two must agree or the capped flag lies."
   q/sell-limit)
+
+(def search-page-size 50)
+
+(def search-rarities
+  ["common" "uncommon" "rare" "mythic"])
+
+(def color-letters
+  ["W" "U" "B" "R" "G"])

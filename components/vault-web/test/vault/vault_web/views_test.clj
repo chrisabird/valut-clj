@@ -15,6 +15,7 @@
             [vault.vault-web.views.card :as card-views]
             [vault.vault-web.views.cards :as cards-views]
             [vault.vault-web.views.decks :as decks-views]
+            [vault.vault-web.views.search :as search-views]
             [vault.vault-web.views.set-detail :as set-detail-views]
             [vault.vault-web.views.update :as update-views]))
 
@@ -142,6 +143,53 @@
         head (re-find #"<head>.*?</head>" v)]
     (is (not (re-find #"refresh" head))
         "a finished job does not poll, so the head carries no refresh")))
+
+;; ── the search page's filter bar and pager ───────────────────
+
+(def ^:private search-page-args
+  {:user    {:email "ada@vault.test"}
+   :term    "lightning"
+   :cards   [card]
+   :filters {:set-code "lea" :type "Instant" :colors ["R"] :rarity "common"}
+   :page    1 :pages 3 :total 120})
+
+(deftest the-search-page-draws-its-filter-bar
+  (let [v (html (search-views/search-page search-page-args))]
+    (is (re-find #"name=\"q\"" v) "the term box is there")
+    (is (re-find #"value=\"lightning\"" v) "the term survives")
+    (is (re-find #"value=\"lea\"" v) "the set code is in force")
+    (is (re-find #">common</option>" v) "the rarity options are drawn")
+    (is (re-find #"selected" v) "the rarity in force is marked selected")
+    (is (re-find #"colors=R" v) "the colour chips carry the term and filters")
+    (is (re-find #"btn-active" v) "the colour in force is marked active")
+    (is (re-find #">120 matches</span>" v) "the count line shows the total")
+    (is (not (re-find #"capped" v)) "the old 200-cap label is gone")
+    (is (not (re-find #"meta\{" v))
+        "no hiccup vector leaks onto the page as printed text")))
+
+(deftest the-search-page-pager-carries-the-params
+  (let [v (html (search-views/search-page search-page-args))]
+    (is (re-find #"/app/search\?" v) "the pager links are search URLs")
+    (is (re-find #"q=lightning" v) "a pager link carries the term")
+    (is (re-find #"rarity=common" v) "a pager link carries the filters")
+    (is (re-find #">1 / 3</span>" v) "the pager shows page and pages")))
+
+(deftest a-colour-chip-toggles-without-duplicating-the-param
+  (testing "A chip link overrides the colours param in place. If the override
+            key type did not match the params' keys, merge would keep both and
+            the link would carry colors twice - the handler reads the first,
+            so toggling a colour off would leave the stale value in force")
+  (let [v     (html (search-views/search-page
+                     (update search-page-args :filters
+                             assoc :colors ["R" "U"])))
+            ;; The U chip, with two colours in force, is the toggle-off link.
+            chip  (first (re-seq #"<a class=\"btn btn-xs btn-active\" href=\"([^\"]+)\"[^>]*>U</a>" v))
+            href  (second chip)]
+    (is chip "the active U chip is rendered")
+    (is (not (re-find #"colors=[^&]*&colors=" href))
+        "the toggle-off link carries the colours param exactly once")
+    (is (re-find #"colors=R&" href)
+        "and toggling U off leaves just R, with the other choices kept")))
 
 ;; ── the deck page ────────────────────────────────────────────
 

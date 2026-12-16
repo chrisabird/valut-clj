@@ -834,3 +834,143 @@
         (is (= 1 (:copies (q/sell-totals conn [] [] true))))
         (is (= 8.0 (:value (q/sell-totals conn))))
         (is (= 2.0 (:value (q/sell-totals conn [] [] true))))))))
+
+(deftest search-cards-filters-test
+  (with-db
+    (fn [conn]
+      ;; The search page's filters, each narrowing the same term: a set filter,
+      ;; a prefix type filter, AND colour chips, an exact rarity, and a
+      ;; limit/offset slice with a matching count for the footer.
+      (add-card! conn {:id "bolt" :name "Lightning Bolt" :set-code "lea" :number "161"
+                       :type-line "Instant" :rarity "common" :colors "R"})
+      (add-card! conn {:id "cs" :name "Counterspell" :set-code "lea" :number "61"
+                       :type-line "Instant" :rarity "rare" :colors "U"})
+      ;; "Light Up" matches the term "light" but not "lightning": the
+      ;; substring test is the whole term, not a fragment of it.
+      (add-card! conn {:id "lu" :name "Light Up" :set-code "lea" :number "43"
+                       :type-line "Instant" :rarity "common" :colors "W"})
+      (add-card! conn {:id "strike" :name "Lightning Strike" :set-code "som" :number "161"
+                       :type-line "Instant" :rarity "uncommon" :colors "R"})
+      ;; "creature" type_line prefix: Grizzly Bears matches, Squirrel -- whose
+      ;; type_line only mentions creature as a subtype -- must not.
+      (add-card! conn {:id "grizzly" :name "Grizzly Bears" :set-code "lea" :number "169"
+                       :type-line "Creature — Bear" :rarity "common" :colors "GU"})
+      (add-card! conn {:id "squirrel" :name "Squirrel" :set-code "lea" :number "170"
+                       :type-line "Subtype creature" :rarity "common" :colors "G"})
+      ;; "G" alone lacks U; the WUBRG card carries both among five; the
+      ;; colourless card's empty colors string carries no chip.
+      (add-card! conn {:id "g-leaf" :name "G Leaf" :set-code "lea" :number "173"
+                       :type-line "Instant" :rarity "common" :colors "G"})
+      (add-card! conn {:id "wubrg" :name "Wubrg Bolt" :set-code "lea" :number "171"
+                       :type-line "Instant" :rarity "common" :colors "WUBRG"})
+      (add-card! conn {:id "colourless" :name "Colourless Bolt" :set-code "lea" :number "172"
+                       :type-line "Instant" :rarity "common" :colors ""})
+
+      (testing "unfiltered: every match, existing ranking preserved"
+        ;; Both matches are prefix matches ("Lightning *"), ranked equally and
+        ;; ordered alphabetically: "Lightning Bolt" precedes "Lightning Strike".
+        (is (= ["Lightning Bolt" "Lightning Strike"]
+               (mapv :name (q/search-cards conn "lightning")))))
+
+      (testing "set filter: only that set's printings"
+        (is (= ["Lightning Bolt"]
+               (mapv :name (q/search-cards conn "lightning" {:set-code "lea"}))))
+        (is (= ["Lightning Strike"]
+               (mapv :name (q/search-cards conn "lightning" {:set-code "som"})))))
+
+      (testing "type filter: case-insensitive prefix, not substring"
+        (is (= ["Grizzly Bears"]
+               (mapv :name (q/search-cards conn "" {:type "creature"}))))
+        ;; Uppercase the same prefix matches the same rows.
+        (is (= ["Grizzly Bears"]
+               (mapv :name (q/search-cards conn "" {:type "CREATURE"})))))
+
+      (testing "colours AND: a card must carry every requested colour"
+        ;; "GU" carries both; the WUBRG card carries both among five.
+        (is (= ["Grizzly Bears" "Wubrg Bolt"]
+               (mapv :name (q/search-cards conn "" {:colors ["G" "U"]}))))
+        ;; "G" alone lacks U; the colourless "" carries neither.
+        (is (not (contains? (set (mapv :name (q/search-cards conn "" {:colors ["G" "U"]})))
+                            "Squirrel")))
+        (is (not (contains? (set (mapv :name (q/search-cards conn "" {:colors ["G" "U"]})))
+                            "G Leaf")))
+        (is (not (contains? (set (mapv :name (q/search-cards conn "" {:colors ["G" "U"]})))
+                            "Colourless Bolt"))))
+
+      (testing "rarity: exact; nil or absent means any"
+        (is (= ["Lightning Bolt"]
+               (mapv :name (q/search-cards conn "lightning" {:rarity "common"}))))
+        ;; nil rarity means any: both "lightning" matches, the uncommon
+        ;; Strike included.
+        (is (= ["Lightning Bolt" "Lightning Strike"]
+               (mapv :name (q/search-cards conn "lightning" {:rarity nil})))))
+
+      (testing "combined filters AND together"
+        ;; lea + common + colours G,U: Grizzly Bears (GU) and Wubrg Bolt
+        ;; (WUBRG carries both among five); the rare, uncommon and
+        ;; other-colour cards all drop out.
+        (is (= ["Grizzly Bears" "Wubrg Bolt"]
+               (mapv :name (q/search-cards conn ""
+                                           {:set-code "lea" :rarity "common"
+                                            :colors ["G" "U"]}))))
+        ;; The task's worked example: "light" inside lea. Both are prefix
+        ;; matches, so alphabetical order decides: "Light Up" first.
+        (is (= ["Light Up" "Lightning Bolt"]
+               (mapv :name (q/search-cards conn "light" {:set-code "lea"})))))
+
+      (testing "pagination: limit/offset slices, count totals"
+        ;; The two lea "light" matches, ordered, sliced from offset 1:
+        ;; only "Lightning Bolt" remains.
+        (is (= ["Lightning Bolt"]
+               (mapv :name (q/search-cards conn "light"
+                                           {:set-code "lea" :limit 2 :offset 1}))))
+        ;; The count ignores pagination: it is the total the filters match.
+        (is (= 2 (q/count-search-cards conn "light" {:set-code "lea"})))
+        (is (= 2 (q/count-search-cards conn "light"
+                                        {:set-code "lea" :limit 2 :offset 1})))))))
+
+(deftest count-search-cards-test
+  (with-db
+    (fn [conn]
+      ;; Four "lightning" matches across two sets and three colours: the
+      ;; count must report the total the filters match, never the page size.
+      (add-card! conn {:id "bolt" :name "Lightning Bolt" :set-code "lea" :number "161"
+                       :type-line "Instant" :rarity "common" :colors "R"})
+      (add-card! conn {:id "strike" :name "Lightning Strike" :set-code "som" :number "161"
+                       :type-line "Instant" :rarity "uncommon" :colors "R"})
+      (add-card! conn {:id "grizzly" :name "Grizzly Lightning" :set-code "lea" :number "169"
+                       :type-line "Creature — Bear" :rarity "common" :colors "GU"})
+      (add-card! conn {:id "squirrel" :name "Lightning Squirrel" :set-code "som" :number "170"
+                       :type-line "Subtype creature" :rarity "common" :colors "G"})
+
+      (testing "empty filters count every name match"
+        (is (= 4 (q/count-search-cards conn "lightning" {})))
+        (is (= 4 (q/count-search-cards conn "lightning" nil))))
+
+      (testing "the count ignores :limit and :offset"
+        ;; More matches than the page size: the count is still the total.
+        (is (= 4 (q/count-search-cards conn "lightning" {:limit 2})))
+        (is (= 4 (q/count-search-cards conn "lightning" {:limit 2 :offset 2})))
+        ;; And the row query really is paginated: the same filters show a
+        ;; slice, while the count keeps reporting the whole.
+        (is (= 2 (count (q/search-cards conn "lightning" {:limit 2}))))
+        (is (= 4 (q/count-search-cards conn "lightning" {:limit 2}))))
+
+      (testing "each filter narrows the count identically to the row query"
+        ;; Set: only that set's printings.
+        (is (= 2 (q/count-search-cards conn "lightning" {:set-code "lea"})))
+        (is (= 2 (q/count-search-cards conn "lightning" {:set-code "som"})))
+        ;; Type: a case-insensitive prefix on type_line.
+        (is (= 2 (q/count-search-cards conn "lightning" {:type "instant"})))
+        ;; "Subtype creature" does not start with "creature", so only
+        ;; Grizzly Lightning counts.
+        (is (= 1 (q/count-search-cards conn "lightning" {:type "CREATURE"})))
+        ;; Colours: AND semantics, one bound param per letter.
+        (is (= 2 (q/count-search-cards conn "lightning" {:colors ["R"]})))
+        (is (= 1 (q/count-search-cards conn "lightning" {:colors ["G" "U"]})))
+        ;; Rarity: exact; nil means any.
+        (is (= 3 (q/count-search-cards conn "lightning" {:rarity "common"})))
+        (is (= 4 (q/count-search-cards conn "lightning" {:rarity nil})))
+        ;; The count and the row query agree on every filter combination.
+        (is (= (count (q/search-cards conn "lightning" {:set-code "lea" :rarity "common"}))
+               (q/count-search-cards conn "lightning" {:set-code "lea" :rarity "common"})))))))

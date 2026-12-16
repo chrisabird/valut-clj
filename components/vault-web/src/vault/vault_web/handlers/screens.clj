@@ -189,18 +189,73 @@
                  "Content-Disposition" (str "attachment; filename=\"" set-code "-wants.txt\"")}
        :body    body})))
 
+(defn search-filters-of
+  "The search page's filters, read off the query string: set and type
+   trimmed (blank means absent, and neither is vocabulary-validated), the
+   colours split on comma, trimmed and upper-cased, narrowed to the
+   vocabulary's letters and deduped first-seen, the rarity a vocabulary
+   member or nil for any, and the page clamped into [1 pages] so a junk or
+   out-of-range `page` still lands on a real page. An unrecognised choice
+   widens the screen rather than breaking it, like every other control here."
+  [params pages]
+  (let [letters (set vocab/color-letters)
+        colors  (when-let [raw (web-request/first-value params "colors")]
+                  (->> (str/split raw #",")
+                       (map (comp str/upper-case str/trim))
+                       (filter letters)
+                       distinct
+                       vec))
+        rarity  (let [r (web-request/first-value params "rarity")]
+                  (when (contains? (set vocab/search-rarities) r) r))]
+    {:set-code (web-request/trimmed params "set")
+     :type     (web-request/trimmed params "type")
+     :colors   (or colors [])
+     :rarity   rarity
+     :page     (min (max 1 (web-request/parse-int (web-request/first-value params "page") 1))
+                    (max 1 pages))}))
+
 (defn search-handler
-  "The search screen: the term box and, when there is a term, the card
-   table. An empty term shows nothing to search yet."
+  "The search screen: the term box and, when there is a term, the filtered,
+   paginated card table. An empty term shows nothing to search yet.
+
+   The filters and the page come off the query string through
+   `search-filters-of`. The count query answers how many pages there are --
+   it ignores the page, so the nominal parse is enough to ask it -- and the
+   filters are parsed once more against the real page count, so :page lands
+   clamped into [1 pages]. Junk parameters widen the screen rather than
+   breaking it, like every other control here."
   [db]
   (fn [request]
     (let [params (web-request/params-of request)
           term   (web-request/trimmed params "q")]
-      (web-request/html
-       (search-views/search-page
-        {:user  (user-of request)
-         :term  term
-         :cards (when (seq term) (q/search-cards db term))})))))
+      (if (seq term)
+        (let [nominal (search-filters-of params 1)
+              total   (q/count-search-cards db term nominal)
+              pages   (max 1 (int (Math/ceil (/ (double total) vocab/search-page-size))))
+              filters (search-filters-of params pages)
+              cards   (q/search-cards db term
+                                      (assoc filters
+                                             :limit  vocab/search-page-size
+                                             :offset (* (dec (:page filters))
+                                                        vocab/search-page-size)))]
+          (web-request/html
+           (search-views/search-page
+            {:user    (user-of request)
+             :term    term
+             :cards   cards
+             :filters filters
+             :page    (:page filters)
+             :pages   pages
+             :total   total})))
+        (web-request/html
+         (search-views/search-page
+          {:user    (user-of request)
+           :term    term
+           :cards   nil
+           :filters nil
+           :page    1
+           :pages   1
+           :total   0}))))))
 
 (defn card-handler
   "One printing's page: the art, the details, the counts and grades form,
