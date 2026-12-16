@@ -73,6 +73,18 @@
     (is (re-find #"rowsave" v)
         "the no-JS Save button and its header are there")))
 
+(deftest the-card-table-draws-its-tick-and-count-cells-as-real-elements
+  (testing "Each tick and count cell must be an element, not printed text.
+            The row once built them with a mapcat over functions that each
+            return ONE hiccup vector, which flattened every cell into its
+            own elements - `:td`, the attrs map, the children - so the page
+            displayed the literal text `td{:class ...}` before the cells")
+  (let [v (html (cards-views/card-table {:show-set? false} [card] ""))]
+    (is (re-find #"<td class=\"text-center vault-tickcell" v)
+        "each collection finish draws a real tick cell")
+    (is (not (re-find #"\btd\{" v))
+        "no hiccup cell leaks onto the page as printed text")))
+
 ;; ── the card page ────────────────────────────────────────────
 
 (deftest the-card-page-holds-the-no-js-tick-pair

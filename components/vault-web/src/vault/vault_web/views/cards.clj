@@ -138,11 +138,15 @@
       (views/cell {:align :center}
         [:span {:class "vault-owned-total font-semibold text-success"}
          (when (pos? owned) owned)])
-      ;; A mapcat, not a doseq: a doseq inside this call's argument list
-      ;; evaluates to nil and table-row's (remove nil?) would drop every tick
-      ;; and count cell. A mapcat returns the cells as a sequence of forms.
-      (mapcat (fn [[field label]] (tick-cell field label card)) tick-fields)
-      (mapcat (fn [[field label]] (count-cell field label card)) count-fields)
+      ;; A map, not a mapcat or a doseq. Each of these functions returns ONE
+      ;; hiccup vector, so a mapcat would destructure it into its own elements
+      ;; - `:td`, the attrs map, the children - and hiccup would print that
+      ;; flattened tail as literal text (`td{:class ...}`) before the cells.
+      ;; A doseq would evaluate to nil, and table-row's (remove nil?) would
+      ;; drop the cells outright. A map returns each cell vector whole, as a
+      ;; sequence of forms.
+      (map (fn [[field label]] (tick-cell field label card)) tick-fields)
+      (map (fn [[field label]] (count-cell field label card)) count-fields)
       (when (:sale? opts)
         ;; Both prices change subject with the free-only filter, so both say
         ;; which copies they are counting rather than leaving a reader to work
