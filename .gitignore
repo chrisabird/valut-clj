@@ -70,3 +70,6 @@ kb/dist/
 kb/dist-prod/
 kb/.astro/
 __pycache__/
+
+# Runtime SQLite databases (created/updated by the app, never committed)
+*.db
