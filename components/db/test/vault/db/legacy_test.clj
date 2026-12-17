@@ -121,11 +121,11 @@
               (jdbc/execute! conn ["PRAGMA foreign_keys = ON"])
               (testing "holdings survive - card ids are Scryfall UUIDs"
                 (let [row (jdbc/execute-one! conn
-                             ["SELECT holdings.card_id AS card_id, holdings.collection AS collection,
+                                             ["SELECT holdings.card_id AS card_id, holdings.collection AS collection,
                                        holdings.condition AS condition, holdings.notes AS notes,
                                        holdings.condition_foil AS condition_foil
                                FROM holdings WHERE card_id = 'uuid-1'"]
-                             row-opts)]
+                                             row-opts)]
                   (is (= 4 (:collection row)))
                   (is (= "NM" (:condition row)))
                   (is (= "dented corner" (:notes row)))
@@ -139,13 +139,13 @@
               (testing "meta round-trips"
                 (is (= "2025-01-01 00:00:00"
                        (:value (jdbc/execute-one! conn
-                                   ["SELECT meta.value AS value FROM meta WHERE key = 'cards_imported_at'"]
-                                   row-opts)))))
+                                                  ["SELECT meta.value AS value FROM meta WHERE key = 'cards_imported_at'"]
+                                                  row-opts)))))
               (testing "a NULL price stayed NULL, not zero"
                 (is (nil? (:price_eur
                            (jdbc/execute-one! conn
-                               ["SELECT cards.price_eur AS price_eur FROM cards WHERE id = 'uuid-3'"]
-                               row-opts)))))
+                                              ["SELECT cards.price_eur AS price_eur FROM cards WHERE id = 'uuid-3'"]
+                                              row-opts)))))
               (finally (.close conn)))))))))
 
 (deftest re-running-is-a-no-op
@@ -193,6 +193,29 @@
               (is (= 0 (:n (jdbc/execute-one! conn ["SELECT COUNT(*) AS n FROM cards"])))
                   "nothing was copied into the target")
               (finally (.close conn)))))))))
+
+(deftest a-source-without-icon-svg-uri-warns
+  (testing "a legacy sets table with no icon_svg_uri column still migrates, with a printed warning"
+    (let [path (.getAbsolutePath (java.io.File/createTempFile "vault-legacy" ".db"))
+          _ (.delete (java.io.File. path))
+          src (jdbc/get-connection (str "jdbc:sqlite:" path))]
+      (try
+        ;; The old schema spelling minus icon_svg_uri: still compatible,
+        ;; required-columns for :sets is only #{"code" "name"}.
+        (doseq [ddl legacy-ddl
+                :let [ddl (str/replace ddl "set_type TEXT, icon_svg_uri TEXT)"
+                                       "set_type TEXT)")]]
+          (jdbc/execute! src [ddl]))
+        (jdbc/execute! src ["INSERT INTO sets (code, name) VALUES ('lea', 'Alpha')"])
+        (let [target (.getAbsolutePath (java.io.File/createTempFile "vault-target" ".db"))
+              _ (.delete (java.io.File. target))
+              out (with-out-str (legacy/migrate! path (str "jdbc:sqlite:" target)))]
+          (is (re-find #"(?i)icon" out)
+              "the migration prints a warning about the missing icon column"))
+        (finally
+          (.close src)
+          (doseq [p [path (str path "-wal") (str path "-shm")]]
+            (.delete (java.io.File. p))))))))
 
 (deftest check-mode-reports-without-writing
   (with-temp-db

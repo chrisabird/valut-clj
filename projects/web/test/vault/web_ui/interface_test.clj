@@ -61,19 +61,19 @@
 (deftest a-table-names-itself-to-a-screen-reader
   (is (re-find #"aria-label=\"Notes\""
                (html (views/table {:columns [{:label "Title"}]
-                                   :rows    []
-                                   :label   "Notes"})))))
+                                   :rows []
+                                   :label "Notes"})))))
 
 (deftest a-table-with-no-rows-has-an-empty-body
   (testing "the screen draws the empty-state above it"
     (is (re-find #"<tbody></tbody>"
                  (html (views/table {:columns [{:label "Title"}]
-                                     :rows    []}))))))
+                                     :rows []}))))))
 
 (deftest a-table-row-takes-its-cells
   (let [v (views/table-row {}
-          (views/cell {} "a")
-          (views/cell {} "b"))]
+                           (views/cell {} "a")
+                           (views/cell {} "b"))]
     (is (re-find #"<tr>" (html v)))
     (is (re-find #"<td[^>]*>a</td>" (html v)))
     (is (re-find #"<td[^>]*>b</td>" (html v)))))
@@ -254,6 +254,15 @@
     (is (re-find #"max-h-\[calc\(100vh-250px\)\]" v))
     (is (re-find #"vault-tablewrap" v))))
 
+(deftest scroll-panel-renders-no-fn-object
+  (let [v (html (views/scroll-panel {} [:table]))]
+    (is (not (re-find #"filter\$fn" v))
+        "no leaked filter fn object in the panel")
+    (is (not (re-find #"#object" v))
+        "no object representation in the panel")
+    (is (re-find #"border-base-300\"><table" v)
+        "the table tag follows the opening div tag directly")))
+
 ;; ── alert (extended) ─────────────────────────────────────────
 
 (deftest a-standing-alert-takes-its-size-and-shadow
@@ -385,27 +394,27 @@
     (is (not (re-find #"<[>]" (html (views/panel {:title "P"} [:p "body"]))))
         "the panel's body has no fragment wrapper")
     (is (not (re-find #"<[>]" (html (views/text-field {:label "L"
-                                                    :name  "n"
-                                                    :hint  "The hint."}))))
+                                                       :name "n"
+                                                       :hint "The hint."}))))
         "the text-field's hint has no fragment wrapper"))
   (testing "the navigation and wrapper components too"
     (is (not (re-find #"<[>]" (html (views/navbar {:start [:a "Vault"]
-                                                :center [:input]
-                                                :end   [:span "me"]}))))
+                                                   :center [:input]
+                                                   :end [:span "me"]}))))
         "the navbar's zones have no fragment wrapper")
     (is (not (re-find #"<[>]" (html (views/dropdown-menu {:label "Menu"
-                                                       :content [:li "x"]}))))
+                                                          :content [:li "x"]}))))
         "the dropdown's custom content has no fragment wrapper")
     (is (not (re-find #"<[>]" (html (views/drawer {:side [:div "side"]
-                                                :content [:main "page"]}))))
+                                                   :content [:main "page"]}))))
         "the drawer's content has no fragment wrapper")
     (is (not (re-find #"<[>]" (html (views/sidebar {:brand [:span "V"]
-                                                 :content [:nav "rows"]}))))
+                                                    :content [:nav "rows"]}))))
         "the sidebar's content has no fragment wrapper")
     (is (not (re-find #"<[>]" (html (views/empty-state {:title "E"
-                                                     :action-label "Go"
-                                                     :action-url "/x"}
-                                                    [:p "extra"]))))
+                                                        :action-label "Go"
+                                                        :action-url "/x"}
+                                                       [:p "extra"]))))
         "the empty state's extra content has no fragment wrapper")
     (is (not (re-find #"<[>]" (html (views/scroll-panel {:class "c"} [:table]))))
         "the scroll panel's content has no fragment wrapper")))

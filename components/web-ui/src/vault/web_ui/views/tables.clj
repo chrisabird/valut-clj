@@ -18,7 +18,7 @@
 
 (defn scroll-panel
   "A table's scroll box: `overflow-x-auto rounded-box border border-base-300`,
-   so a wide table scrolls inside its rounded frame. `:max-height` caps the
+   so a wide table scrolls inside its rounded frame; `:max-height` caps the
    box's height (a Tailwind arbitrary value, e.g. `calc(100vh-250px)`);
    `:class` adds any extra class, such as a project `vault-*` hook."
   [{:keys [max-height class]} & content]
@@ -31,7 +31,6 @@
    ;; The content goes straight in as the panel's children. No fragment
    ;; wrapper: hiccup2 has no fragment tag, so (into [:<>] content) here
    ;; drew a literal `<<>>` element around it.
-   (remove nil?)
    content])
 
 (defn table

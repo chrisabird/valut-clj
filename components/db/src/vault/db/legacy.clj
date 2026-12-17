@@ -37,12 +37,12 @@
    them is still a valid vault, and missing grades are NULL, never an error."
   ;; Values are plain strings, matching columns-of, so the set difference in
   ;; check! compares like with like.
-  {:cards      #{"id" "name" "set_code" "collector_number"}
-   :sets       #{"code" "name"}
-   :holdings   #{"card_id" "collection" "collection_foil" "playable" "playable_foil"}
-   :decks      #{"id" "name"}
+  {:cards #{"id" "name" "set_code" "collector_number"}
+   :sets #{"code" "name"}
+   :holdings #{"card_id" "collection" "collection_foil" "playable" "playable_foil"}
+   :decks #{"id" "name"}
    :deck_cards #{"deck_id" "card_id" "section" "quantity"}
-   :meta       #{"key" "value"}})
+   :meta #{"key" "value"}})
 
 (def copy-order
   "Foreign-key order: a child table is only copied once everything it
@@ -83,11 +83,11 @@
    query's own table name, so qualification is the caller's business."
   [conn table]
   (let [table-name (name table)
-        bare       (if-let [i (.lastIndexOf table-name ".")]
-                     (subs table-name (inc i))
-                     table-name)
-        rows       (jdbc/execute! conn [(str "PRAGMA table_info(" bare ")")]
-                                  {:builder-fn rs/as-unqualified-maps})]
+        bare (if-let [i (.lastIndexOf table-name ".")]
+               (subs table-name (inc i))
+               table-name)
+        rows (jdbc/execute! conn [(str "PRAGMA table_info(" bare ")")]
+                            {:builder-fn rs/as-unqualified-maps})]
     (when (seq rows)
       (set (map (comp str :name) rows)))))
 
@@ -99,29 +99,29 @@
    present table's row count. Keys are the keyword table names; :missing
    values are plain strings."
   [path-or-url]
-  (let [url  (source-url path-or-url)
+  (let [url (source-url path-or-url)
         conn (jdbc/get-connection url)]
     (try
-      (let [tables  (table-names conn)
+      (let [tables (table-names conn)
             present (filter (fn [[table _]] (tables (name table)))
                             required-columns)
             missing (into {}
                           (for [[table required] present
-                                :let [have    (columns-of conn table)
-                                      absent  (remove have required)]
+                                :let [have (columns-of conn table)
+                                      absent (remove have required)]
                                 :when (seq absent)]
                             [table (vec absent)]))
             missing (into missing
                           (for [[table _] required-columns
                                 :when (not (tables (name table)))]
                             [table ["table"]]))
-            counts  (into {}
-                          (for [[table _] present]
-                            [table (:n (jdbc/execute-one! conn
-                                         [(str "SELECT COUNT(*) AS n FROM " (name table))]))]))]
+            counts (into {}
+                         (for [[table _] present]
+                           [table (:n (jdbc/execute-one! conn
+                                                         [(str "SELECT COUNT(*) AS n FROM " (name table))]))]))]
         {:compatible? (empty? missing)
-         :missing     missing
-         :counts      counts})
+         :missing missing
+         :counts counts})
       (finally (.close conn)))))
 
 (defn verify!
@@ -146,7 +146,12 @@
    plus :copied -- the rows moved, per table."
   [legacy-path target-jdbc-url]
   (verify! legacy-path)
-  (let [target (jdbc/get-connection target-jdbc-url)]
+  (let [target (jdbc/get-connection target-jdbc-url)
+        ;; The source on its own connection. PRAGMA table_info ignores schema
+        ;; qualification, so asking the ATTACHed target connection for
+        ;; legacy.<table> silently reads MAIN's columns; only the source's
+        ;; own connection reports the source's real columns.
+        source (jdbc/get-connection (source-url legacy-path))]
     (try
       ;; Foreign keys on for the same bargain the app makes: the copy is
       ;; ordered, and the cascade rules stay real for whatever lands.
@@ -154,6 +159,11 @@
       ;; The target must carry the schema; migrating it is a no-op when it
       ;; already has every object.
       (migrator/migrate! target)
+      ;; A sets table without icon_svg_uri still migrates -- code and name
+      ;; are all that is required -- but its sets would then show no icons
+      ;; on every screen, so say so rather than leaving it silent.
+      (when-not (contains? (columns-of source "sets") "icon_svg_uri")
+        (println "warning: the legacy sets table has no icon_svg_uri column; migrated sets will show no icons"))
       ;; The source joins the target's connection as a second schema, so the
       ;; copy is a set of INSERT..SELECT statements inside one transaction --
       ;; rows never cross the JVM as Java objects.
@@ -162,15 +172,16 @@
         (jdbc/with-transaction [t target {:isolation-level :serializable}]
           (doseq [table copy-order]
             (let [table-name (name table)
-                  source-cols (columns-of target (str "legacy." table-name))
+                  ;; True intersection, now on both sides' real columns: a
+                  ;; column only the target has (icon_svg_uri on an old sets
+                  ;; table, condition columns on old holdings) is simply not
+                  ;; copied, and stays NULL/DEFAULT in the target.
+                  source-cols (columns-of source table-name)
                   target-cols (columns-of target table-name)
-                  ;; Copy the intersection, in the TARGET's column order: every
-                  ;; required column is in both (verify! passed), and a column
-                  ;; only one side has is not something the other can hold.
                   cols (vec (filter target-cols source-cols))
                   col-sql (str/join ", " cols)
                   source-count (:n (jdbc/execute-one! t
-                                     [(str "SELECT COUNT(*) AS n FROM legacy." table-name)]))]
+                                                      [(str "SELECT COUNT(*) AS n FROM legacy." table-name)]))]
               (jdbc/execute! t [(str "INSERT OR REPLACE INTO main." table-name
                                      " (" col-sql ")"
                                      " SELECT " col-sql " FROM legacy." table-name)])
@@ -180,6 +191,7 @@
               (println (format "%-12s %d rows" table-name source-count)))))
         (merge (check! legacy-path) {:copied @copied}))
       (finally
+        (.close source)
         (.close target)))))
 
 (defn -main
